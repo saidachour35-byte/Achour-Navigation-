@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AchourLanguagePickerTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#061B44</item>
+        <item name="android:statusBarColor">#061B44</item>
+        <item name="android:navigationBarColor">#051129</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorPrimary">#0B4DA2</item>
+        <item name="android:colorPrimaryDark">#061B44</item>
+        <item name="android:colorAccent">#00B4FF</item>
+    </style>
+</resources>

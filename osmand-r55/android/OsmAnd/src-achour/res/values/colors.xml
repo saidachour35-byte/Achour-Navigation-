@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Official Achour Navigation royal-blue identity tokens (achour flavor only) -->
+    <color name="osmand_orange">#0066CC</color>
+    <color name="osmand_orange_dark">#0B4DA2</color>
+    <color name="map_widget_icon_color">#0284C7</color>
+
+    <color name="active_color_primary_light">#0B4DA2</color>
+    <color name="active_color_primary_dark">#38BDF8</color>
+    <color name="active_color_primary_light_v2">#0B4DA2</color>
+    <color name="active_color_primary_dark_v2">#38BDF8</color>
+
+    <!-- Matches official Achour Navigation royal-blue emblem rim -->
+    <color name="splash_screen_background_color">#061B44</color>
+</resources>

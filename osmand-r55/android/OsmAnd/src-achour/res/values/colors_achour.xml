@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Achour Navigation brand palette (ready for gradual theme customization) -->
+    <color name="achour_primary">#0EA5E9</color>
+    <color name="achour_primary_dark">#0284C7</color>
+    <color name="achour_accent">#10B981</color>
+    <color name="achour_surface_dark">#0F172A</color>
+    <color name="achour_surface_elevated">#1E293B</color>
+    <color name="achour_launcher_bg">#0B1220</color>
+</resources>
