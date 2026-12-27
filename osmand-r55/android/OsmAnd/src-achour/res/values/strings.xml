@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Achour Navigation</string>
+    <string name="app_name_osmand">Achour Navigation</string>
+    <string name="about_osmand">About Achour Navigation</string>
+    <string name="achour_voice_title">Navigation Voices</string>
+    <string name="achour_voice_back">Back</string>
+    <string name="achour_voice_honesty_note">Voices come from your device TTS engine. Offline packs work without internet; cloud neural voices require internet and a separate API.</string>
+    <string name="achour_voice_all">All</string>
+    <string name="achour_voice_female">Female</string>
+    <string name="achour_voice_male">Male</string>
+    <string name="achour_voice_standard">Standard</string>
+    <string name="achour_voice_offline">Offline</string>
+    <string name="achour_voice_online">Online</string>
+    <string name="achour_voice_preview">Preview</string>
+    <string name="achour_voice_use">Use</string>
+    <string name="achour_voice_selected">Selected</string>
+    <string name="achour_voice_count">%1$d voices available (%2$s)</string>
+    <string name="achour_voice_none_found">No matching voices installed for %1$s. Install a TTS voice pack in Android Settings.</string>
+    <string name="achour_voice_tts_error">Could not initialize Android Text-to-Speech engine.</string>
+    <string name="achour_sat_title">Satellite Imagery</string>
+    <string name="achour_sat_mode_standard">Standard</string>
+    <string name="achour_sat_mode_online">Online</string>
+    <string name="achour_sat_mode_offline">Offline</string>
+    <string name="achour_sat_mode_standard_applied">Standard vector map active.</string>
+    <string name="achour_sat_mode_online_applied">Live online satellite mode active.</string>
+    <string name="achour_sat_mode_offline_applied">Offline saved satellite mode (.sqlitedb) active.</string>
+    <string name="achour_sat_change_region">Next region</string>
+    <string name="achour_sat_downloading">Downloading satellite tiles…</string>
+    <string name="achour_sat_download">Download Region</string>
+    <string name="achour_sat_cancel">Cancel</string>
+    <string name="achour_sat_delete">Delete Saved Archive (.sqlitedb)</string>
+    <string name="achour_cars_title">3D Vehicle Garage</string>
+</resources>

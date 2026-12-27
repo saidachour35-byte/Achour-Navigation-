@@ -1,0 +1,16 @@
+node_modules/
+/build/
+!osmand-r55/build/
+!osmand-r55/build/**
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+_osmand_ws/
+*.apk
+*.aab
+*.ap_
+local.properties
+

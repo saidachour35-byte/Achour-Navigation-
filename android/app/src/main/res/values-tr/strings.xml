@@ -1,0 +1,42 @@
+<resources>
+    <string name="app_name">Achour Navigation</string>
+    <string name="search_hint">Adres, şehir veya ilgi noktası ara...</string>
+    <string name="start_navigation">Navigasyonu Başlat</string>
+    <string name="stop_navigation">Durdur</string>
+    <string name="rerouting">Rota yeniden hesaplanıyor...</string>
+    <string name="destination_arrived">Hedefinize ulaştınız</string>
+    <string name="speed">Hız</string>
+    <string name="eta">Varış</string>
+    <string name="remaining_dist">Kalan Mesafe</string>
+    <string name="remaining_time">Kalan Süre</string>
+    
+    <!-- POI categories -->
+    <string name="poi_fuel">Benzinlikler</string>
+    <string name="poi_restaurants">Restoranlar</string>
+    <string name="poi_pharmacy">Eczaneler</string>
+    <string name="poi_hospitals">Hastaneler</string>
+    <string name="poi_parking">Otoparklar</string>
+    <string name="poi_supermarkets">Süpermarketler</string>
+    <string name="poi_hotels">Oteller</string>
+    <string name="poi_cafes">Kafeler</string>
+    <string name="poi_atms">ATM\'ler</string>
+    
+    <!-- Offline Maps -->
+    <string name="offline_maps">Çevrimdışı Haritalar</string>
+    <string name="download">İndir</string>
+    <string name="downloaded">İndirildi</string>
+    <string name="delete">Sil</string>
+    <string name="storage_used">Kullanılan Alan</string>
+    
+    <!-- Settings & GPS Optimization -->
+    <string name="settings">Ayarlar</string>
+    <string name="language">Dil</string>
+    <string name="gps_smoother">GPS Yumuşatma Filtresi (Gecikme Önleyici)</string>
+    <string name="gps_smoother_desc">Çin Android multimedya ve ESSGOO cihazları için titreşimsiz GPS</string>
+    <string name="low_ram_mode">Düşük RAM Modu (1GB Optimizasyonu)</string>
+    <string name="low_ram_desc">Bellek yetersizliği ve çökmeleri önlemek için grafik yükünü azaltır</string>
+    <string name="german_safety_mode">Almanya Güvenlik Modu (StVO)</string>
+    <string name="german_safety_desc">StVO § 23 Abs. 1c uyumluluğu: Radar ve hız kamerası uyarıları kapalıdır</string>
+    <string name="view_mode_3d">3D Sürüş Açısı</string>
+    <string name="view_mode_2d">2D Kuzey Yukarı</string>
+</resources>

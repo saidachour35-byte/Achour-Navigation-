@@ -1,0 +1,122 @@
+name: Build Achour Navigation APK (OsmAnd r5.5)
+
+on:
+  workflow_dispatch:
+    inputs:
+      gradle_task:
+        description: "Gradle assemble task"
+        required: true
+        type: choice
+        default: ":OsmAnd:assembleAchourOpenglArmonlyDebug"
+        options:
+          - ":OsmAnd:assembleAchourOpenglArmonlyDebug"
+          - ":OsmAnd:assembleAchourOpenglFatDebug"
+          - ":OsmAnd:assembleAchourLegacyArmonlyDebug"
+          - ":OsmAnd:assembleAchourLegacyFatDebug"
+          - ":OsmAnd:assembleAndroidFullOpenglArmonlyDebug"
+          - ":OsmAnd:assembleAndroidFullLegacyArmonlyDebug"
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Maximize free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android/sdk/ndk/25.* || true
+          df -h
+
+      - name: Checkout Achour Navigation repository
+        uses: actions/checkout@v4
+
+      - name: Fetch pinned upstream OsmAnd r5.5 repositories
+        run: |
+          mkdir -p _osmand_ws
+          fetch_pinned() {
+            local dir="_osmand_ws/$1"
+            local url="$2"
+            local sha="$3"
+            git init "$dir"
+            git -C "$dir" remote add origin "$url"
+            git -C "$dir" fetch --depth 1 origin "$sha"
+            git -C "$dir" checkout FETCH_HEAD
+          }
+          fetch_pinned "android"     "https://github.com/osmandapp/Osmand.git"             "51db3c7d9d1d5d0f6085cc8d6213c20079ff1b4d"
+          fetch_pinned "resources"   "https://github.com/osmandapp/OsmAnd-resources.git"   "24c675b9385d84722f35a2992cb62d500d102d96"
+          fetch_pinned "core-legacy" "https://github.com/osmandapp/OsmAnd-core-legacy.git" "1136ebc1ce72faf280c8b43e220c604b23b4b8ff"
+          fetch_pinned "build"       "https://github.com/osmandapp/OsmAnd-build.git"       "54356f2a6d1d07fe67510a25ec7912c0c63b277d"
+
+      - name: Apply Achour Navigation overlay onto OsmAnd r5.5 workspace
+        run: |
+          cp -a osmand-r55/android/. _osmand_ws/android/
+          for d in _osmand_ws/android _osmand_ws/resources _osmand_ws/core-legacy _osmand_ws/build; do
+            test -d "$d" || { echo "ERROR: Missing $d"; exit 1; }
+          done
+          test -f _osmand_ws/android/gradlew || { echo "ERROR: Missing gradlew"; exit 1; }
+          test -f _osmand_ws/build/utils/functions.sh || { echo "ERROR: Missing build/utils/functions.sh"; exit 1; }
+          echo "Achour Navigation + OsmAnd r5.5 workspace ready."
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK 36, Build-Tools 36.0.0 & NDK r27
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0 platform-tools ndk;27.2.12479018"
+
+      - name: Configure Android NDK environment for old-ndk-build.sh
+        run: |
+          NDK_PATH="${ANDROID_HOME}/ndk/27.2.12479018"
+          test -d "$NDK_PATH" || { echo "ERROR: NDK not found at $NDK_PATH"; exit 1; }
+          echo "ANDROID_SDK_ROOT=${ANDROID_HOME}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=${NDK_PATH}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK=${NDK_PATH}" >> "$GITHUB_ENV"
+          echo "Using NDK at ${NDK_PATH}"
+
+      - name: Ensure debug keystore exists
+        run: |
+          KEYSTORE="_osmand_ws/android/keystores/debug.keystore"
+          if [ ! -f "$KEYSTORE" ]; then
+            mkdir -p "$(dirname "$KEYSTORE")"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Grant execute permission to Gradle wrapper and build scripts
+        run: |
+          chmod +x _osmand_ws/android/gradlew
+          chmod +x _osmand_ws/android/OsmAnd/old-ndk-build.sh
+          chmod +x _osmand_ws/core-legacy/externals/configure.sh
+          chmod +x _osmand_ws/core-legacy/externals/*/configure.sh || true
+          chmod +x _osmand_ws/build/utils/functions.sh
+
+      - name: Build APK with Gradle
+        working-directory: _osmand_ws/android
+        run: |
+          ./gradlew "${{ github.event.inputs.gradle_task }}" --no-daemon --stacktrace
+
+      - name: List generated APKs
+        run: |
+          find _osmand_ws/android/OsmAnd/build/outputs/apk -name "*.apk" -exec ls -lh {} \;
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: achour-navigation-osmand-r55-apk
+          path: _osmand_ws/android/OsmAnd/build/outputs/apk/*/*/*.apk
+          if-no-files-found: error
+          retention-days: 30

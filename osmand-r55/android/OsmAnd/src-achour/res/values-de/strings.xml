@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Achour Navigation</string>
+    <string name="app_name_osmand">Achour Navigation</string>
+    <string name="about_osmand">Über Achour Navigation</string>
+    <string name="achour_voice_title">Navigationsstimmen</string>
+    <string name="achour_voice_back">Zurück</string>
+    <string name="achour_voice_honesty_note">Stimmen stammen von der installierten TTS-Engine. Offline-Pakete funktionieren ohne Internet; neuronale Cloud-Stimmen benötigen Internet und eine separate API.</string>
+    <string name="achour_voice_all">Alle</string>
+    <string name="achour_voice_female">Weiblich</string>
+    <string name="achour_voice_male">Männlich</string>
+    <string name="achour_voice_standard">Standard</string>
+    <string name="achour_voice_offline">Offline</string>
+    <string name="achour_voice_online">Online</string>
+    <string name="achour_voice_preview">Vorschau</string>
+    <string name="achour_voice_use">Wählen</string>
+    <string name="achour_voice_selected">Aktiv</string>
+    <string name="achour_voice_count">%1$d Stimmen verfügbar (%2$s)</string>
+    <string name="achour_voice_none_found">Keine passenden Stimmen für %1$s installiert. Bitte ein TTS-Paket in den Android-Einstellungen laden.</string>
+    <string name="achour_voice_tts_error">Android Text-to-Speech konnte nicht gestartet werden.</string>
+    <string name="achour_sat_title">Satellitenbilder</string>
+    <string name="achour_sat_mode_standard">Standard</string>
+    <string name="achour_sat_mode_online">Online</string>
+    <string name="achour_sat_mode_offline">Offline</string>
+    <string name="achour_sat_mode_standard_applied">Standard-Vektorkarte aktiv.</string>
+    <string name="achour_sat_mode_online_applied">Online-Satellitenmodus aktiv.</string>
+    <string name="achour_sat_mode_offline_applied">Offline-Satellitenmodus (.sqlitedb) aktiv.</string>
+    <string name="achour_sat_change_region">Region wechseln</string>
+    <string name="achour_sat_downloading">Satellitenkacheln werden geladen…</string>
+    <string name="achour_sat_download">Region herunterladen</string>
+    <string name="achour_sat_cancel">Abbrechen</string>
+    <string name="achour_sat_delete">Gespeichertes Archiv löschen (.sqlitedb)</string>
+    <string name="achour_cars_title">3D-Fahrzeuggarage</string>
+</resources>

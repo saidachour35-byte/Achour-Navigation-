@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Achour Navigation</string>
+    <string name="app_name_osmand">Achour Navigation</string>
+    <string name="about_osmand">حول Achour Navigation</string>
+    <string name="achour_voice_title">أصوات الملاحة</string>
+    <string name="achour_voice_back">رجوع</string>
+    <string name="achour_voice_honesty_note">تعتمد الأصوات على محرك النطق المثبت على جهازك. الحزم غير المتصلة تعمل بدون إنترنت، بينما تتطلب الأصوات العصبية السحابية اتصالاً بالإنترنت وواجهة API منفصلة.</string>
+    <string name="achour_voice_all">الكل</string>
+    <string name="achour_voice_female">امرأة</string>
+    <string name="achour_voice_male">رجل</string>
+    <string name="achour_voice_standard">قياسي</string>
+    <string name="achour_voice_offline">بدون إنترنت</string>
+    <string name="achour_voice_online">يتطلب إنترنت</string>
+    <string name="achour_voice_preview">معاينة</string>
+    <string name="achour_voice_use">اختيار</string>
+    <string name="achour_voice_selected">مفعّل</string>
+    <string name="achour_voice_count">%1$d أصوات متاحة (%2$s)</string>
+    <string name="achour_voice_none_found">لا توجد أصوات مطابقة مثبتة للغة %1$s. ثبّت حزمة صوت في إعدادات Android.</string>
+    <string name="achour_voice_tts_error">تعذر تشغيل محرك النطق (Text-to-Speech) في Android.</string>
+    <string name="achour_sat_title">صور الأقمار الصناعية</string>
+    <string name="achour_sat_mode_standard">عادية</string>
+    <string name="achour_sat_mode_online">عبر الإنترنت</string>
+    <string name="achour_sat_mode_offline">دون إنترنت</string>
+    <string name="achour_sat_mode_standard_applied">تم تفعيل الخريطة المتجهة العادية.</string>
+    <string name="achour_sat_mode_online_applied">تم تفعيل وضع Satellite المباشر عبر الإنترنت.</string>
+    <string name="achour_sat_mode_offline_applied">تم تفعيل وضع Satellite دون إنترنت من ملف .sqlitedb.</string>
+    <string name="achour_sat_change_region">تغيير المنطقة</string>
+    <string name="achour_sat_downloading">جارٍ تنزيل صور المنطقة…</string>
+    <string name="achour_sat_download">تنزيل المنطقة</string>
+    <string name="achour_sat_cancel">إلغاء</string>
+    <string name="achour_sat_delete">حذف الأرشيف المحفوظ (.sqlitedb)</string>
+    <string name="achour_cars_title">المركبات ثلاثية الأبعاد</string>
+</resources>

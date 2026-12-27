@@ -1,0 +1,8 @@
+{
+  "name": "Achour Navigation",
+  "description": "نظام ملاحة متقدم للسيارات والهواتف الذكية مع خرائط حية، توجيه صوتي متعدد اللغات، وبحث وتوجيه مسارات متكامل.",
+  "requestFramePermissions": [
+    "geolocation"
+  ],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

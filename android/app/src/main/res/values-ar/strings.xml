@@ -1,0 +1,42 @@
+<resources>
+    <string name="app_name">Achour Navigation</string>
+    <string name="search_hint">ابحث عن عنوان، مدينة، أو نقطة اهتمام...</string>
+    <string name="start_navigation">بدء الملاحة</string>
+    <string name="stop_navigation">إيقاف</string>
+    <string name="rerouting">جارٍ إعادة حساب المسار...</string>
+    <string name="destination_arrived">لقد وصلت إلى وجهتك</string>
+    <string name="speed">السرعة</string>
+    <string name="eta">وقت الوصول</string>
+    <string name="remaining_dist">المتبقي</string>
+    <string name="remaining_time">الوقت</string>
+    
+    <!-- POI categories -->
+    <string name="poi_fuel">محطات الوقود</string>
+    <string name="poi_restaurants">المطاعم</string>
+    <string name="poi_pharmacy">الصيدليات</string>
+    <string name="poi_hospitals">المستشفيات</string>
+    <string name="poi_parking">مواقف السيارات</string>
+    <string name="poi_supermarkets">المتاجر والسوبرماركت</string>
+    <string name="poi_hotels">الفنادق</string>
+    <string name="poi_cafes">المقاهي</string>
+    <string name="poi_atms">أجهزة الصراف الآلي</string>
+    
+    <!-- Offline Maps -->
+    <string name="offline_maps">الخرائط دون إنترنت</string>
+    <string name="download">تنزيل</string>
+    <string name="downloaded">تم التنزيل</string>
+    <string name="delete">حذف</string>
+    <string name="storage_used">المساحة المستخدمة</string>
+    
+    <!-- Settings & GPS Optimization -->
+    <string name="settings">الإعدادات</string>
+    <string name="language">اللغة</string>
+    <string name="gps_smoother">منقي إشارة GPS ومثبت الحركة</string>
+    <string name="gps_smoother_desc">فلترة قراءات GPS الضعيفة ومنع القفزات لمسجلات أندرويد الصينية وESSGOO</string>
+    <string name="low_ram_mode">وضع توفير الذاكرة (1GB RAM)</string>
+    <string name="low_ram_desc">تقليل استهلاك الرسوميات والذاكرة للأجهزة المحدودة لتجنب التجميد والإغلاق</string>
+    <string name="german_safety_mode">وضع القيادة الآمنة في ألمانيا</string>
+    <string name="german_safety_desc">التزام تام بالمادة StVO § 23 Abs. 1c: تعطيل تنبيهات كاميرات السرعة والرادار</string>
+    <string name="view_mode_3d">منظور القيادة ثلاثي الأبعاد</string>
+    <string name="view_mode_2d">المنظور المسطح للشمال</string>
+</resources>

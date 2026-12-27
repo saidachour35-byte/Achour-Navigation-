@@ -1,0 +1,42 @@
+<resources>
+    <string name="app_name">Achour Navigation</string>
+    <string name="search_hint">Adresse, Stadt oder POI suchen...</string>
+    <string name="start_navigation">Navigation starten</string>
+    <string name="stop_navigation">Beenden</string>
+    <string name="rerouting">Route wird neu berechnet...</string>
+    <string name="destination_arrived">Sie haben Ihr Ziel erreicht</string>
+    <string name="speed">Tempo</string>
+    <string name="eta">Ankunft</string>
+    <string name="remaining_dist">Reststrecke</string>
+    <string name="remaining_time">Fahrzeit</string>
+    
+    <!-- POI categories -->
+    <string name="poi_fuel">Tankstellen</string>
+    <string name="poi_restaurants">Restaurants</string>
+    <string name="poi_pharmacy">Apotheken</string>
+    <string name="poi_hospitals">Krankenhäuser</string>
+    <string name="poi_parking">Parkplätze</string>
+    <string name="poi_supermarkets">Supermärkte</string>
+    <string name="poi_hotels">Hotels</string>
+    <string name="poi_cafes">Cafés</string>
+    <string name="poi_atms">Geldautomaten</string>
+    
+    <!-- Offline Maps -->
+    <string name="offline_maps">Offline-Karten</string>
+    <string name="download">Herunterladen</string>
+    <string name="downloaded">Heruntergeladen</string>
+    <string name="delete">Löschen</string>
+    <string name="storage_used">Belegter Speicher</string>
+    
+    <!-- Settings & GPS Optimization -->
+    <string name="settings">Einstellungen</string>
+    <string name="language">Sprache</string>
+    <string name="gps_smoother">GPS-Glättungsfilter (Anti-Verzögerung)</string>
+    <string name="gps_smoother_desc">Filtert instabile GPS-Signale und kompensiert Latenzen auf Head-Units</string>
+    <string name="low_ram_mode">Niedriger RAM-Modus (1GB Optimierung)</string>
+    <string name="low_ram_desc">Reduziert Grafiklast und Kachelspeicher für schwache Autoradios</string>
+    <string name="german_safety_mode">StVO-Konformität Deutschland</string>
+    <string name="german_safety_desc">Einhaltung StVO § 23 Abs. 1c: Blitzer- und Radarmeldungen sind strikt deaktiviert</string>
+    <string name="view_mode_3d">3D-Fahrperspektive</string>
+    <string name="view_mode_2d">2D Nordausrichtung</string>
+</resources>
