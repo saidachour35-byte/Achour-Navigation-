@@ -24,6 +24,7 @@ import com.achour.navigation.AchourVoiceHelper
 import com.achour.navigation.cars.AchourCarModels
 import com.achour.navigation.voice.AchourVoiceCommandController
 import com.achour.navigation.voice.VoiceUiState
+import net.osmand.plus.OsmandApplication
 import net.osmand.plus.activities.MapActivity
 import java.util.Locale
 
@@ -44,7 +45,7 @@ fun AchourMapHudOverlay(
     var showSatQuickMenu by remember { mutableStateOf(false) }
 
     val activeLang = remember(refreshTick) {
-        val pref = app.settings.PREFERRED_LOCALE.get()
+        val pref: String? = app.settings.PREFERRED_LOCALE.get()
         AchourVoiceHelper.normalizeLang(if (pref.isNullOrBlank()) Locale.getDefault().language else pref)
     }
 

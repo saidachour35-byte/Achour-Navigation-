@@ -307,7 +307,7 @@ class AchourVoiceCommandController(
             en = "Searching OsmAnd for \"$query\"..."
         )
 
-        val quickSearch = app.quickSearchHelper
+        val quickSearch = app.searchUICore
         val core = quickSearch.core
         quickSearch.setRepositoriesForSearchUICore(app)
 
