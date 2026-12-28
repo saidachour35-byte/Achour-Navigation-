@@ -186,6 +186,11 @@ android {
 
 	applicationVariants.configureEach {
 		def variant = it
+		if (variant.flavorName.toLowerCase().startsWith("achour")) {
+			variant.outputs.configureEach { output ->
+				output.outputFileName = "Achour-Navigation.apk"
+			}
+		}
 		def taskName = variant.name.capitalize()
 		def mergeAssetsTaskName = "merge${taskName}Assets"
 		tasks.named(mergeAssetsTaskName).configure { osmandTask ->

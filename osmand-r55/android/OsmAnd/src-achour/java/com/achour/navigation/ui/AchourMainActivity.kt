@@ -8,7 +8,7 @@ import android.os.Bundle
 import android.view.ViewGroup
 import android.view.Window
 import android.widget.FrameLayout
-import androidx.activity.EdgeToEdge
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.ComposeView
@@ -44,7 +44,7 @@ class AchourMainActivity : AppCompatActivity() {
         app.applyTheme(this)
         supportRequestWindowFeature(Window.FEATURE_NO_TITLE)
         if (InsetsUtils.isEdgeToEdgeSupported()) {
-            EdgeToEdge.enable(this)
+            enableEdgeToEdge()
         }
         SecondSplashScreenFragment.SHOW = false
         super.onCreate(savedInstanceState)

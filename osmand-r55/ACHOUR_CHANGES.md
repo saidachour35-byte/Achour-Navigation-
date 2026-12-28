@@ -61,7 +61,7 @@ Only **5 upstream files** were edited to keep future upgrades effortless (all ot
 - Archive backup: `backups/achour-android-prototype-2026-12-27.tar.gz`.
 
 ## 6. Build & Runtime Verification Status
-- **Default APK Build Target:** `:OsmAnd:assembleAchourOpenglArmonlyDebug` (real OpenGL 3D rendering, buildings, terrain, tilted camera). `legacy` 2D fallback remains selectable in `.github/workflows/osmand-baseline-apk.yml`.
+- **Default APK Build Target:** `:OsmAnd:assembleAchourOpenglArmonlyDebug` (real OpenGL 3D rendering, buildings, terrain, tilted camera). `legacy` 2D fallback remains selectable in `.github/workflows/achour-navigation.yml`.
 - **Built APK inside AI Studio?** **NO** (JDK 17, Gradle, Android SDK 36, NDK r27, and sufficient RAM are not available in this container).
 - **Device/Emulator runtime tested (3D OpenGL, real tunnel segments, Android TTS voices, logo, splash, RTL)?** **NO** — must be built via GitHub Actions and verified on a real Android device.
 - **Static checks performed in AI Studio:** XML well-formedness, PNG dimensions, brace/paren balance, and API/resource symbol cross-checks against `osmand-r55/`.

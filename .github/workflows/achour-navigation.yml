@@ -1,4 +1,4 @@
-name: Build Achour Navigation APK (OsmAnd r5.5)
+name: Build Achour Navigation APK
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
       - main
     paths:
       - "osmand-r55/android/**"
-      - ".github/workflows/osmand-baseline-apk.yml"
+      - ".github/workflows/achour-navigation.yml"
   workflow_dispatch:
     inputs:
       gradle_task:
@@ -81,6 +81,7 @@ jobs:
             _osmand_ws/android/OsmAnd/src/net/osmand/plus/OsmandApplication.java \
             _osmand_ws/android/OsmAnd/src/net/osmand/plus/voice/JsTtsCommandPlayer.java \
             _osmand_ws/android/OsmAnd/src-achour/java/com/achour/navigation/AchourBootstrap.java \
+            _osmand_ws/android/OsmAnd/src-achour/java/com/achour/navigation/ui/AchourMainActivity.kt \
             _osmand_ws/android/OsmAnd/src-achour/java/com/achour/navigation/ui/AchourLanguagePickerActivity.kt \
             _osmand_ws/core-legacy/externals/configure.sh \
             _osmand_ws/build/utils/functions.sh
@@ -140,24 +141,36 @@ jobs:
           echo "Running Gradle task: ${GRADLE_TASK}"
           ./gradlew "${GRADLE_TASK}" --no-daemon --stacktrace
 
-      - name: List generated APKs and write job summary
+      - name: Prepare Achour Navigation APK and write job summary
         run: |
-          echo "### Achour Navigation APK Build Output" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Gradle Task:** \`${GRADLE_TASK}\`" >> "$GITHUB_STEP_SUMMARY"
+          rm -rf _osmand_ws/artifact
+          mkdir -p _osmand_ws/artifact
           APKS=$(find _osmand_ws/android/OsmAnd/build/outputs/apk -name "*.apk" | sort)
           if [ -z "$APKS" ]; then
             echo "ERROR: No APK files produced." >&2
             exit 1
           fi
-          while IFS= read -r apk; do
-            ls -lh "$apk"
-            echo "- \`$apk\` ($(du -h "$apk" | cut -f1))" >> "$GITHUB_STEP_SUMMARY"
-          done <<< "$APKS"
+          COUNT=$(printf '%s\n' "$APKS" | wc -l | tr -d ' ')
+          if [ "$COUNT" -eq 1 ]; then
+            cp "$APKS" _osmand_ws/artifact/Achour-Navigation.apk
+          else
+            IDX=1
+            while IFS= read -r apk; do
+              cp "$apk" "_osmand_ws/artifact/Achour-Navigation-${IDX}.apk"
+              IDX=$((IDX + 1))
+            done <<< "$APKS"
+          fi
+          echo "### Achour Navigation APK Build Output" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Gradle Task:** \`${GRADLE_TASK}\`" >> "$GITHUB_STEP_SUMMARY"
+          for out in _osmand_ws/artifact/*.apk; do
+            ls -lh "$out"
+            echo "- \`$(basename "$out")\` ($(du -h "$out" | cut -f1))" >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: achour-navigation-osmand-r55-apk
-          path: _osmand_ws/android/OsmAnd/build/outputs/apk/*/*/*.apk
+          name: Achour-Navigation
+          path: _osmand_ws/artifact/
           if-no-files-found: error
           retention-days: 30
