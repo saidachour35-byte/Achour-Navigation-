@@ -1,3 +1,4 @@
+
 package com.achour.navigation;
 
 import android.content.Context;
@@ -69,7 +70,6 @@ public final class AchourBootstrap {
 
 			applyOneTimeRealismDefaults(app);
 			applyDefaultGermanLocaleIfUnset(app);
-			AchourSatelliteManager.installOpenSourceDefinitions(app);
 			AchourCarModels.installBundledModels(app);
 			GermanStVOCompliance.enforceOsmAndCompliance(app, null, null);
 			AchourNavigationRealismController.getInstance(app).start();
