@@ -48,8 +48,6 @@ import net.osmand.plus.activities.MapActivity
 import net.osmand.plus.dashboard.DashboardType
 import net.osmand.plus.download.DownloadActivity
 import net.osmand.plus.helpers.SupportedLocale
-import net.osmand.plus.myplaces.MyPlacesActivity
-import net.osmand.plus.search.ShowQuickSearchMode
 import net.osmand.plus.settings.fragments.BaseSettingsFragment
 import net.osmand.plus.settings.fragments.SettingsScreenType
 import java.util.Locale
@@ -86,6 +84,8 @@ fun AchourMapHudOverlay(
     }
     var showLayersMenu by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showSearchSheet by remember { mutableStateOf(false) }
+    var showSavedPlacesSheet by remember { mutableStateOf(false) }
     var isMapLinkedToGps by remember(refreshTick) {
         mutableStateOf(mapActivity.mapViewTrackingUtilities.isMapLinkedToLocation)
     }
@@ -103,19 +103,18 @@ fun AchourMapHudOverlay(
     fun closePopups() {
         showLayersMenu = false
         showSettingsSheet = false
+        showSearchSheet = false
+        showSavedPlacesSheet = false
     }
 
     fun openQuickSearch() {
         closePopups()
-        mapActivity.fragmentsHelper.showQuickSearch(ShowQuickSearchMode.NEW_IF_EXPIRED, false)
+        showSearchSheet = true
     }
 
     fun openSavedPlaces() {
         closePopups()
-        val intent = Intent(mapActivity, MyPlacesActivity::class.java).apply {
-            putExtra(MyPlacesActivity.TAB_ID, MyPlacesActivity.FAV_TAB)
-        }
-        mapActivity.startActivity(intent)
+        showSavedPlacesSheet = true
     }
 
     fun openOfflineMaps() {
@@ -728,7 +727,7 @@ fun AchourMapHudOverlay(
                             "tr" -> "Harita"
                             else -> "Map"
                         },
-                        selected = !showSettingsSheet,
+                        selected = !showSettingsSheet && !showSavedPlacesSheet && !showSearchSheet,
                         compact = isLandscapeCompact,
                         modifier = Modifier.weight(1f),
                         onClick = { closePopups() }
@@ -742,7 +741,7 @@ fun AchourMapHudOverlay(
                             "tr" -> "Kayıtlı"
                             else -> "Saved"
                         },
-                        selected = false,
+                        selected = showSavedPlacesSheet,
                         compact = isLandscapeCompact,
                         modifier = Modifier.weight(1f),
                         onClick = { openSavedPlaces() }
@@ -774,11 +773,33 @@ fun AchourMapHudOverlay(
                         compact = isLandscapeCompact,
                         modifier = Modifier.weight(1f),
                         onClick = {
-                            showLayersMenu = false
-                            showSettingsSheet = !showSettingsSheet
+                            val openNext = !showSettingsSheet
+                            closePopups()
+                            showSettingsSheet = openNext
                         }
                     )
                 }
+            }
+
+            if (showSavedPlacesSheet) {
+                AchourSavedPlacesSheet(
+                    mapActivity = mapActivity,
+                    app = app,
+                    activeLang = activeLang,
+                    refreshTick = refreshTick,
+                    onDismiss = { showSavedPlacesSheet = false }
+                )
+            }
+
+            if (showSearchSheet) {
+                AchourSearchSheet(
+                    mapActivity = mapActivity,
+                    app = app,
+                    activeLang = activeLang,
+                    refreshTick = refreshTick,
+                    onStartVoice = { voiceController.openAndListen() },
+                    onDismiss = { showSearchSheet = false }
+                )
             }
 
             // Inline voice command sheet rendered over MapActivity without activity navigation
