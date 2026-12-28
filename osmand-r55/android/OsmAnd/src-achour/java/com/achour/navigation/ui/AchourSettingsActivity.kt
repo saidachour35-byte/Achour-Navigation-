@@ -126,9 +126,6 @@ class AchourSettingsActivity : AppCompatActivity() {
                         onOpenOfflineMaps = {
                             startActivity(Intent(this, AchourOfflineMapsActivity::class.java))
                         },
-                        onOpenSatellite = {
-                            startActivity(Intent(this, AchourSatelliteManagerActivity::class.java))
-                        },
                         onOpenVoiceSettings = {
                             val intent = Intent(this, AchourVoiceSettingsActivity::class.java)
                             intent.putExtra("lang", activeLang)
@@ -173,7 +170,6 @@ private fun AchourSettingsRoot(
     onUiChanged: () -> Unit,
     onApplyLanguage: (String) -> Unit,
     onOpenOfflineMaps: () -> Unit,
-    onOpenSatellite: () -> Unit,
     onOpenVoiceSettings: () -> Unit,
     onOpenCarGarage: () -> Unit,
     onExit: () -> Unit
@@ -510,10 +506,6 @@ private fun AchourSettingsRoot(
                             }
                         }
 
-                        HubRow(Icons.Default.SatelliteAlt, colors.accent,
-                            t(lang, "صور الأقمار الصناعية", "Satellitenbilder", "Uydu Görüntüleri", "Satellite Imagery"),
-                            t(lang, "إدارة الطبقات الفضائية الموجودة", "Vorhandenen Manager öffnen", "Mevcut yöneticiyi aç", "Open existing manager"),
-                            colors, textScale) { onOpenSatellite() }
                     }
 
                     AchourSettingsSection.CAR_MARKER -> {

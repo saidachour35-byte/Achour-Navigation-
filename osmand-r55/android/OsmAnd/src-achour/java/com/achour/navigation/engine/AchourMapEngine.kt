@@ -388,6 +388,25 @@ class AchourMapEngine(private val activity: AppCompatActivity) {
         applyKeepScreenOn()
     }
 
+    fun startSimulation() {
+        val sim = app.locationProvider.locationSimulation
+        if (sim != null && !sim.isRouteAnimating) {
+            sim.startStopRouteAnimation(activity)
+        }
+    }
+
+    fun stopSimulation() {
+        val sim = app.locationProvider.locationSimulation
+        if (sim != null && sim.isRouteAnimating) {
+            sim.stop()
+        }
+    }
+
+    fun isSimulationActive(): Boolean {
+        val sim = app.locationProvider.locationSimulation
+        return sim != null && sim.isRouteAnimating
+    }
+
     fun updateRendererAndRefresh() {
         if (isDestroyed) return
         if (initializedRenderingOnce) {

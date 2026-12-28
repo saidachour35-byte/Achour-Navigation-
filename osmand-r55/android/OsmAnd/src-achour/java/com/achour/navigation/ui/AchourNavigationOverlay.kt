@@ -894,6 +894,31 @@ fun AchourNavigationOverlay(
                             }
                         }
 
+                        OutlinedButton(
+                            onClick = {
+                                mapEngine.startNavigation()
+                                mapEngine.startSimulation()
+                                routeEventTick += 1
+                            },
+                            enabled = snap.isCalculated,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, NavSky)
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = NavSky, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = when (activeLang) {
+                                    "ar" -> "محاكاة"
+                                    "de" -> "Simulieren"
+                                    "tr" -> "Simüle"
+                                    else -> "Simulate"
+                                },
+                                color = NavSky,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
                         Button(
                             onClick = {
                                 mapEngine.startNavigation()

@@ -96,9 +96,6 @@ class AchourOfflineMapsActivity : AppCompatActivity() {
                         lang = lang,
                         colors = colors,
                         textScale = textScale,
-                        onOpenSatellite = {
-                            startActivity(Intent(this, AchourSatelliteManagerActivity::class.java))
-                        },
                         onBack = { finish() }
                     )
                 }
@@ -172,7 +169,6 @@ private fun AchourOfflineMapsScreen(
     lang: String,
     colors: AchourUiColors,
     textScale: Float,
-    onOpenSatellite: () -> Unit,
     onBack: () -> Unit
 ) {
     val config = LocalConfiguration.current
@@ -416,9 +412,6 @@ private fun AchourOfflineMapsScreen(
                         }
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.accent)
-                    }
-                    IconButton(onClick = onOpenSatellite) {
-                        Icon(Icons.Default.SatelliteAlt, contentDescription = null, tint = colors.accent)
                     }
                 }
             )

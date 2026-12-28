@@ -531,14 +531,14 @@ fun AchourSearchSheet(
                     )
                     Text(
                         text = when (activeLang) {
-                            "ar" -> if (hasLocalMaps) "البحث دون إنترنت يعتمد على الخرائط المحلية المثبتة؛ البحث الاحتياطي عبر الشبكة يحتاج إنترنت."
-                                    else "لا توجد خرائط أوفلاين مثبتة بعد — البحث الاحتياطي يعتمد على الإنترنت وقد لا يكون مؤكداً."
-                            "de" -> if (hasLocalMaps) "Offline-Suche nutzt lokale Karten; Online-Rückfall benötigt Internet."
-                                    else "Keine Offline-Karten installiert — Online-Suche benötigt Internet (bitte prüfen)."
-                            "tr" -> if (hasLocalMaps) "Çevrimdışı arama yüklü yerel haritaları kullanır; yedek arama internet ister."
-                                    else "Çevrimdışı harita yüklü değil — yedek arama internet gerektirir."
-                            else -> if (hasLocalMaps) "Offline search uses installed local maps; fallback search needs internet."
-                                    else "No offline maps installed yet — fallback search requires internet."
+                            "ar" -> if (hasLocalMaps) "البحث أوفلاين يعتمد على تفاصيل خريطة المنطقة (.obf). أرقام المنازل الدقيقة متوفرة فقط إذا كانت مدعومة في فهرس الخريطة المحلية."
+                                    else "لا توجد خرائط أوفلاين مثبتة — النتائج عبر الإنترنت غير مؤكدة."
+                            "de" -> if (hasLocalMaps) "Offline-Suche nutzt .obf-Kartendaten. Hausnummern sind verfügbar, wenn sie im Kartenindex enthalten sind."
+                                    else "Keine Offline-Karten — Online-Suchergebnisse sind unbestätigt."
+                            "tr" -> if (hasLocalMaps) "Çevrimdışı arama .obf harita verilerini kullanır. Ev numaraları dizinde varsa gösterilir."
+                                    else "Çevrimdışı harita yok — sonuçlar doğrulanmamıştır."
+                            else -> if (hasLocalMaps) "Offline search uses local .obf maps. House numbers depend on regional map index coverage."
+                                    else "No offline maps installed — online fallback results are unverified."
                         },
                         color = SearchMuted,
                         fontSize = 10.5.sp,

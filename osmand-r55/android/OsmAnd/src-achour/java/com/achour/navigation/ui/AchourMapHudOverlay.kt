@@ -31,8 +31,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.appcompat.app.AppCompatActivity
-import com.achour.navigation.AchourSatelliteManager
-import com.achour.navigation.AchourSatelliteSource
 import com.achour.navigation.AchourVoiceHelper
 import com.achour.navigation.engine.AchourMapEngine
 import com.achour.navigation.voice.AchourVoiceCommandController
@@ -66,9 +64,13 @@ fun AchourMapHudOverlay(
     val config = LocalConfiguration.current
     val isLandscapeCompact = config.orientation == Configuration.ORIENTATION_LANDSCAPE || config.screenHeightDp < 540
 
-    var satMode by remember(refreshTick) { mutableStateOf(AchourSatelliteManager.getMode(app)) }
-    val selectedSatSourceId by remember(refreshTick) {
-        mutableStateOf(AchourSatelliteManager.getSelectedSourceId(app))
+    var currentTimeStr by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        val fmt = java.text.SimpleDateFormat("HH:mm", Locale.getDefault())
+        while (true) {
+            currentTimeStr = fmt.format(java.util.Date())
+            delay(1000L)
+        }
     }
     var showLayersMenu by remember { mutableStateOf(false) }
     var showSearchSheet by remember { mutableStateOf(false) }
@@ -162,22 +164,42 @@ fun AchourMapHudOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Static Achour Navigation brand emblem (identity only — NOT an account button)
+                // Tapping Achour Navigation logo badge opens settings
                 Surface(
                     color = AchourDeepNavy,
                     shape = CircleShape,
                     border = BorderStroke(1.dp, AchourBorder),
                     shadowElevation = 6.dp,
-                    modifier = Modifier.size(if (isLandscapeCompact) 42.dp else 46.dp)
+                    modifier = Modifier
+                        .size(if (isLandscapeCompact) 42.dp else 46.dp)
+                        .clickable { openAchourSettings() }
                 ) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(4.dp)) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_achour_brand_logo),
-                            contentDescription = "Achour Navigation",
+                            contentDescription = "Achour Navigation Settings",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(CircleShape)
+                        )
+                    }
+                }
+
+                // Standalone Clock Widget (distinct from ETA)
+                if (currentTimeStr.isNotBlank()) {
+                    Surface(
+                        color = uiColors.surface,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, uiColors.border),
+                        shadowElevation = 4.dp
+                    ) {
+                        Text(
+                            text = currentTimeStr,
+                            color = uiColors.text,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                         )
                     }
                 }
@@ -247,31 +269,6 @@ fun AchourMapHudOverlay(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-                    }
-                }
-
-                // Independent Settings button
-                Surface(
-                    color = uiColors.surface,
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, uiColors.border),
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.size(if (isLandscapeCompact) 42.dp else 46.dp)
-                ) {
-                    IconButton(
-                        onClick = { openAchourSettings() }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = when (activeLang) {
-                                "ar" -> "الإعدادات"
-                                "de" -> "Einstellungen"
-                                "tr" -> "Ayarlar"
-                                else -> "Settings"
-                            },
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
                     }
                 }
             }
@@ -384,9 +381,6 @@ fun AchourMapHudOverlay(
                             }
                         }
 
-                        val satSrc = AchourSatelliteSource.byId(selectedSatSourceId)
-                        val hasOffline = AchourSatelliteManager.hasOfflineTiles(app, satSrc)
-
                         LayerOptionRow(
                             label = when (activeLang) {
                                 "ar" -> "خريطة قياسية"
@@ -394,92 +388,14 @@ fun AchourMapHudOverlay(
                                 "tr" -> "Standart Harita"
                                 else -> "Standard Map"
                             },
-                            active = satMode == AchourSatelliteManager.MODE_STANDARD,
+                            active = true,
                             enabled = true,
                             onClick = {
-                                if (AchourSatelliteManager.applyMode(app, AchourSatelliteManager.MODE_STANDARD, selectedSatSourceId)) {
-                                    satMode = AchourSatelliteManager.MODE_STANDARD
-                                }
                                 showLayersMenu = false
-                            }
-                        )
-
-                        LayerOptionRow(
-                            label = when (activeLang) {
-                                "ar" -> "قمر صناعي مباشر"
-                                "de" -> "Satellit Online"
-                                "tr" -> "Çevrimiçi Uydu"
-                                else -> "Satellite Online"
-                            },
-                            active = satMode == AchourSatelliteManager.MODE_SATELLITE_ONLINE,
-                            enabled = true,
-                            onClick = {
-                                if (AchourSatelliteManager.applyMode(app, AchourSatelliteManager.MODE_SATELLITE_ONLINE, selectedSatSourceId)) {
-                                    satMode = AchourSatelliteManager.MODE_SATELLITE_ONLINE
-                                }
-                                showLayersMenu = false
-                            }
-                        )
-
-                        LayerOptionRow(
-                            label = when (activeLang) {
-                                "ar" -> if (hasOffline) "قمر صناعي أوفلاين" else "أوفلاين (غير محمّل)"
-                                "de" -> if (hasOffline) "Satellit Offline" else "Offline (nicht geladen)"
-                                "tr" -> if (hasOffline) "Çevrimdışı Uydu" else "Çevrimdışı (yüklü değil)"
-                                else -> if (hasOffline) "Satellite Offline" else "Offline (not cached)"
-                            },
-                            active = satMode == AchourSatelliteManager.MODE_SATELLITE_OFFLINE,
-                            enabled = hasOffline,
-                            onClick = {
-                                val applied = AchourSatelliteManager.applyMode(
-                                    app,
-                                    AchourSatelliteManager.MODE_SATELLITE_OFFLINE,
-                                    selectedSatSourceId
-                                )
-                                if (applied) {
-                                    satMode = AchourSatelliteManager.MODE_SATELLITE_OFFLINE
-                                    showLayersMenu = false
-                                } else {
-                                    Toast.makeText(
-                                        activity,
-                                        when (activeLang) {
-                                            "ar" -> "نزّل حزمة الأقمار الصناعية أولاً للعمل دون إنترنت"
-                                            "de" -> "Bitte zuerst Satellitenkacheln herunterladen"
-                                            "tr" -> "Önce çevrimdışı uydu döşemelerini indirin"
-                                            else -> "Download offline satellite tiles first"
-                                        },
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                    showLayersMenu = false
-                                    activity.startActivity(Intent(activity, AchourSatelliteManagerActivity::class.java))
-                                }
                             }
                         )
 
                         HorizontalDivider(color = AchourBorder)
-
-                        TextButton(
-                            onClick = {
-                                showLayersMenu = false
-                                activity.startActivity(Intent(activity, AchourSatelliteManagerActivity::class.java))
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(vertical = 4.dp)
-                        ) {
-                            Icon(Icons.Default.Download, contentDescription = null, tint = AchourSky, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = when (activeLang) {
-                                    "ar" -> "تنزيل وإدارة الأقمار الصناعية"
-                                    "de" -> "Satelliten-Manager"
-                                    "tr" -> "Uydu Yöneticisi"
-                                    else -> "Satellite Manager"
-                                },
-                                color = AchourSky,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
 
                         TextButton(
                             onClick = { openMapAppearanceSettings() },
@@ -501,82 +417,6 @@ fun AchourMapHudOverlay(
                             )
                         }
                     }
-                }
-            }
-
-            // 3. BOTTOM NAVIGATION BAR: 4 real sections (Map / Saved / Offline Maps / Settings)
-            if (!isRoutingActive) Surface(
-                color = uiColors.surface,
-                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                border = BorderStroke(1.dp, uiColors.border),
-                shadowElevation = 12.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(if (isLandscapeCompact) 50.dp else 62.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BottomTabItem(
-                        icon = Icons.Default.Map,
-                        label = when (activeLang) {
-                            "ar" -> "الخريطة"
-                            "de" -> "Karte"
-                            "tr" -> "Harita"
-                            else -> "Map"
-                        },
-                        selected = !showSavedPlacesSheet && !showSearchSheet,
-                        compact = isLandscapeCompact,
-                        modifier = Modifier.weight(1f),
-                        onClick = { closePopups() }
-                    )
-
-                    BottomTabItem(
-                        icon = Icons.Default.Bookmark,
-                        label = when (activeLang) {
-                            "ar" -> "المحفوظة"
-                            "de" -> "Gespeichert"
-                            "tr" -> "Kayıtlı"
-                            else -> "Saved"
-                        },
-                        selected = showSavedPlacesSheet,
-                        compact = isLandscapeCompact,
-                        modifier = Modifier.weight(1f),
-                        onClick = { openSavedPlaces() }
-                    )
-
-                    BottomTabItem(
-                        icon = Icons.Default.CloudDownload,
-                        label = when (activeLang) {
-                            "ar" -> "أوفلاين"
-                            "de" -> "Offline"
-                            "tr" -> "Çevrimdışı"
-                            else -> "Offline"
-                        },
-                        selected = false,
-                        compact = isLandscapeCompact,
-                        modifier = Modifier.weight(1f),
-                        onClick = { openOfflineMaps() }
-                    )
-
-                    BottomTabItem(
-                        icon = Icons.Default.Settings,
-                        label = when (activeLang) {
-                            "ar" -> "الإعدادات"
-                            "de" -> "Einstell."
-                            "tr" -> "Ayarlar"
-                            else -> "Settings"
-                        },
-                        selected = false,
-                        compact = isLandscapeCompact,
-                        modifier = Modifier.weight(1f),
-                        onClick = { openAchourSettings() }
-                    )
                 }
             }
 
