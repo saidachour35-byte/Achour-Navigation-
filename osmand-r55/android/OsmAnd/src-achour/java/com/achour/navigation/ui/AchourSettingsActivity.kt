@@ -55,7 +55,7 @@ import net.osmand.shared.settings.enums.SpeedConstants
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class AchourSettingsSection {
+internal enum class AchourSettingsSection {
     HUB,
     LANGUAGE,
     MAP_APPEARANCE,
@@ -91,8 +91,9 @@ class AchourSettingsActivity : AppCompatActivity() {
                 val pref = app.settings.PREFERRED_LOCALE.get()
                 AchourVoiceHelper.normalizeLang(if (pref.isNullOrBlank()) "de" else pref)
             }
-            val colors = remember(uiRevision, isSystemInDarkTheme()) {
-                AchourPreferences.resolveColors(this, isSystemInDarkTheme())
+            val systemDark = isSystemInDarkTheme()
+            val colors = remember(uiRevision, systemDark) {
+                AchourPreferences.resolveColors(this, systemDark)
             }
             val textScale = remember(uiRevision) {
                 AchourPreferences.getUiTextScale(this)
@@ -493,7 +494,9 @@ private fun AchourSettingsRoot(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 availableRenderers.forEach { key ->
-                                    val label = runCatching { RendererRegistry.getTranslatedRendererName(app, key) }.getOrDefault(key)
+                                    val label = runCatching {
+                                        RendererRegistry.getTranslatedRendererName(app, key)
+                                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: key
                                     ChoiceChip(label, selectedRenderer == key, colors) {
                                         selectedRenderer = key
                                         settings.RENDERER.setModeValue(mode, key)

@@ -363,12 +363,14 @@ fun AchourNavigationOverlay(
                     }
 
                     // Real current GPS speed & road speed limit badges (only when real data exists)
-                    if ((showSpeedo && snap.currentSpeedDisplay != null) || (showSpeedLimit && snap.speedLimitDisplay != null)) {
+                    val curSpeed = snap.currentSpeedDisplay
+                    val limitSpeed = snap.speedLimitDisplay
+                    if ((showSpeedo && curSpeed != null) || (showSpeedLimit && limitSpeed != null)) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if (showSpeedLimit && snap.speedLimitDisplay != null) {
+                            if (showSpeedLimit && limitSpeed != null) {
                                 Surface(
                                     color = Color.White,
                                     shape = CircleShape,
@@ -377,7 +379,7 @@ fun AchourNavigationOverlay(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
-                                            text = "${snap.speedLimitDisplay}",
+                                            text = "$limitSpeed",
                                             color = Color(0xFF0F172A),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.ExtraBold
@@ -385,11 +387,11 @@ fun AchourNavigationOverlay(
                                     }
                                 }
                             }
-                            if (showSpeedo && snap.currentSpeedDisplay != null) {
-                                val overLimit = snap.speedLimitDisplay != null && snap.currentSpeedDisplay > snap.speedLimitDisplay
+                            if (showSpeedo && curSpeed != null) {
+                                val overLimit = limitSpeed != null && curSpeed > limitSpeed
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
-                                        text = "${snap.currentSpeedDisplay}",
+                                        text = "$curSpeed",
                                         color = if (overLimit) Color(0xFFF87171) else uiColors.text,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.ExtraBold

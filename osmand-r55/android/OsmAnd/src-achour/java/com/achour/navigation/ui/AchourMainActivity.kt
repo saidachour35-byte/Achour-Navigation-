@@ -38,7 +38,7 @@ class AchourMainActivity : MapActivity() {
         app.settings.SHOW_OSMAND_WELCOME_SCREEN.set(false)
         runCatching { fragmentsHelper.dismissSecondSplashScreen() }
         runCatching { disableDrawer() }
-        runCatching { mapContextMenu.close() }
+        runCatching { contextMenu.close() }
 
         mountAchourUi()
     }
