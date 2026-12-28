@@ -28,11 +28,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.achour.navigation.engine.AchourMapEngine
 import net.osmand.data.FavouritePoint
 import net.osmand.data.LatLon
 import net.osmand.data.PointDescription
 import net.osmand.plus.OsmandApplication
-import net.osmand.plus.activities.MapActivity
 import net.osmand.util.MapUtils
 import java.util.Locale
 
@@ -100,7 +100,7 @@ fun achourReferenceCenter(app: OsmandApplication): LatLon {
  */
 @Composable
 fun AchourSavedPlacesSheet(
-    mapActivity: MapActivity,
+    mapEngine: AchourMapEngine,
     app: OsmandApplication,
     activeLang: String,
     refreshTick: Int,
@@ -135,15 +135,13 @@ fun AchourSavedPlacesSheet(
     fun navigateToPlace(fp: FavouritePoint) {
         val latLon = LatLon(fp.latitude, fp.longitude)
         val pd = PointDescription(PointDescription.POINT_TYPE_FAVORITE, fp.name)
-        AchourRoutePlanner.openRoutePreview(mapActivity, app, latLon, pd)
+        AchourRoutePlanner.openRoutePreview(mapEngine, latLon, pd)
         onRouteOpened()
         onDismiss()
     }
 
     fun showPlaceOnMap(fp: FavouritePoint) {
-        mapActivity.mapView.setLatLon(fp.latitude, fp.longitude)
-        mapActivity.mapView.setIntZoom(16)
-        mapActivity.mapView.refreshMap()
+        mapEngine.focusMapLocation(fp.latitude, fp.longitude, 16)
         onDismiss()
     }
 
@@ -453,7 +451,7 @@ fun AchourSavedPlacesSheet(
     }
 
     if (creatingAtMapCenter) {
-        val center = mapActivity.mapView.currentRotatedTileBox.centerLatLon
+        val center = mapEngine.currentMapCenter()
         val defaultAddr = String.format(Locale.US, "%.5f, %.5f", center.latitude, center.longitude)
         AchourPlaceEditorDialog(
             activeLang = activeLang,

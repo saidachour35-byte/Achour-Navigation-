@@ -32,11 +32,11 @@
             tools:replace="android:resource" />
 
         <!-- Primary standalone Achour Navigation launcher activity.
-             Extends MapActivity purely as the headless map/GPS/routing engine host while
-             owning the entire Achour Compose UI shell and locking out OsmAnd UI chrome. -->
+             Independent AppCompatActivity (does NOT inherit from MapActivity) owning
+             R.layout.achour_main, the Jetpack Compose shell, and AchourMapEngine. -->
         <activity
             android:name="com.achour.navigation.ui.AchourMainActivity"
-            android:configChanges="uiMode|orientation|screenSize|keyboardHidden"
+            android:configChanges="locale|layoutDirection|uiMode|orientation|screenSize|keyboardHidden"
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTask"

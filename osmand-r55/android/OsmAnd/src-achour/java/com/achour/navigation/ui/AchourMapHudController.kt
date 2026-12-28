@@ -13,10 +13,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Compatibility redirect guard for legacy external intents targeting upstream `MapActivity`.
  *
- * `AchourMainActivity` now directly owns the Compose UI root and voice controller lifecycle,
- * so this listener no longer injects overlays onto `MapActivity`. Instead, if any external
- * `geo:` / file / deep-link intent ever launches raw `MapActivity`, it immediately redirects
- * to `AchourMainActivity` so the user never sees OsmAnd's native interface.
+ * `AchourMainActivity` is now a standalone `AppCompatActivity` owning the Compose UI root and
+ * [com.achour.navigation.engine.AchourMapEngine]. If any internal OsmAnd code or external
+ * `geo:` / file / deep-link intent ever launches raw `MapActivity`, this listener immediately
+ * redirects it to `AchourMainActivity` so the user never sees OsmAnd's native interface.
  */
 object AchourMapHudController : Application.ActivityLifecycleCallbacks {
 
@@ -31,7 +31,7 @@ object AchourMapHudController : Application.ActivityLifecycleCallbacks {
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
-        if (activity is MapActivity && activity !is AchourMainActivity) {
+        if (activity is MapActivity) {
             redirectToAchourMain(activity)
         }
     }
@@ -39,7 +39,6 @@ object AchourMapHudController : Application.ActivityLifecycleCallbacks {
     override fun onActivityStarted(activity: Activity) {
         if (activity is AchourMainActivity) {
             SecondSplashScreenFragment.SHOW = false
-            runCatching { activity.fragmentsHelper.dismissSecondSplashScreen() }
         }
     }
 

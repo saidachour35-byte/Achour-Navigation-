@@ -18,6 +18,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -26,12 +27,12 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.achour.navigation.AchourVoiceHelper
+import com.achour.navigation.engine.AchourMapEngine
 import net.osmand.ResultMatcher
 import net.osmand.data.LatLon
 import net.osmand.data.PointDescription
 import net.osmand.plus.OsmAndTaskManager
 import net.osmand.plus.OsmandApplication
-import net.osmand.plus.activities.MapActivity
 import net.osmand.plus.settings.backend.ApplicationMode
 import net.osmand.plus.settings.enums.HistorySource
 import net.osmand.search.core.ObjectType
@@ -96,7 +97,8 @@ private enum class VoiceYesNoIntent {
  *   6. Never starts navigation automatically after TTS; never keeps microphone open in background.
  */
 class AchourVoiceCommandController(
-    private val mapActivity: MapActivity
+    private val activity: AppCompatActivity,
+    private val mapEngine: AchourMapEngine
 ) {
     companion object {
         const val REQ_RECORD_AUDIO = 9412
@@ -107,7 +109,7 @@ class AchourVoiceCommandController(
         private const val UTTERANCE_PREFIX = "achour_voice_"
     }
 
-    private val app: OsmandApplication = mapActivity.application as OsmandApplication
+    private val app: OsmandApplication = mapEngine.app
     private val mainHandler = Handler(Looper.getMainLooper())
     private val sessionToken = AtomicInteger(0)
     private val utteranceCounter = AtomicInteger(0)
@@ -201,7 +203,7 @@ class AchourVoiceCommandController(
 
         refreshEnvironmentStatus()
 
-        if (ContextCompat.checkSelfPermission(mapActivity, Manifest.permission.RECORD_AUDIO)
+        if (ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
             awaitingAudioPermission = true
@@ -214,7 +216,7 @@ class AchourVoiceCommandController(
                 en = "Please grant microphone permission to use voice search."
             )
             ActivityCompat.requestPermissions(
-                mapActivity,
+                activity,
                 arrayOf(Manifest.permission.RECORD_AUDIO),
                 REQ_RECORD_AUDIO
             )
@@ -222,7 +224,7 @@ class AchourVoiceCommandController(
         }
         awaitingAudioPermission = false
 
-        if (!SpeechRecognizer.isRecognitionAvailable(mapActivity)) {
+        if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
             recognitionUnavailable = true
             uiState = VoiceUiState.ERROR
             statusMessage = msg(
@@ -241,13 +243,13 @@ class AchourVoiceCommandController(
 
     fun retryCurrentStage() {
         val lang = currentLang()
-        if (ContextCompat.checkSelfPermission(mapActivity, Manifest.permission.RECORD_AUDIO)
+        if (ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
             openAndListen()
             return
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(mapActivity)) {
+        if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
             recognitionUnavailable = true
             uiState = VoiceUiState.ERROR
             statusMessage = msg(
@@ -303,9 +305,9 @@ class AchourVoiceCommandController(
     fun openAppSettingsForPermission() {
         runCatching {
             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.fromParts("package", mapActivity.packageName, null)
+                data = Uri.fromParts("package", activity.packageName, null)
             }
-            mapActivity.startActivity(intent)
+            activity.startActivity(intent)
         }
     }
 
@@ -319,7 +321,7 @@ class AchourVoiceCommandController(
             }
         } else {
             val canShowRationale = ActivityCompat.shouldShowRequestPermissionRationale(
-                mapActivity,
+                activity,
                 Manifest.permission.RECORD_AUDIO
             )
             permissionPermanentlyDenied = !canShowRationale
@@ -345,7 +347,7 @@ class AchourVoiceCommandController(
     }
 
     fun pauseForBackground() {
-        // Never keep microphone or TTS speaking when MapActivity leaves foreground.
+        // Never keep microphone or TTS speaking when AchourMainActivity leaves foreground.
         if (uiState == VoiceUiState.HIDDEN) return
         stopListeningKeepOverlay()
     }
@@ -377,7 +379,7 @@ class AchourVoiceCommandController(
     private fun detectRecognitionMode(): VoiceRecognitionMode {
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (SpeechRecognizer.isOnDeviceRecognitionAvailable(mapActivity)) {
+                if (SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)) {
                     VoiceRecognitionMode.ON_DEVICE_AVAILABLE
                 } else {
                     VoiceRecognitionMode.REQUIRES_SERVICE_OR_ONLINE
@@ -393,7 +395,7 @@ class AchourVoiceCommandController(
 
     private fun checkInternetAvailable(): Boolean {
         return try {
-            val cm = mapActivity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                 ?: return false
             val network = cm.activeNetwork ?: return false
             val caps = cm.getNetworkCapabilities(network) ?: return false
@@ -411,7 +413,7 @@ class AchourVoiceCommandController(
         }
         ttsInitFailed = false
         try {
-            tts = TextToSpeech(mapActivity.applicationContext) { status ->
+            tts = TextToSpeech(activity.applicationContext) { status ->
                 mainHandler.post {
                     if (status == TextToSpeech.SUCCESS) {
                         ttsReady = true
@@ -574,7 +576,7 @@ class AchourVoiceCommandController(
         stopTtsSpeaking()
         stopRecognizer()
 
-        if (ContextCompat.checkSelfPermission(mapActivity, Manifest.permission.RECORD_AUDIO)
+        if (ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
             openAndListen()
@@ -612,7 +614,7 @@ class AchourVoiceCommandController(
         }
 
         val recognizer = try {
-            SpeechRecognizer.createSpeechRecognizer(mapActivity)
+            SpeechRecognizer.createSpeechRecognizer(activity)
         } catch (_: Throwable) {
             recognitionUnavailable = true
             uiState = VoiceUiState.ERROR
@@ -800,7 +802,7 @@ class AchourVoiceCommandController(
             )
             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
                 permissionPermanentlyDenied = !ActivityCompat.shouldShowRequestPermissionRationale(
-                    mapActivity,
+                    activity,
                     Manifest.permission.RECORD_AUDIO
                 )
                 msg(
@@ -867,12 +869,12 @@ class AchourVoiceCommandController(
         // Direct in-map navigation commands MUST be checked before generic cancel tokens
         // (e.g. "أوقف الملاحة", "stop navigation", "navigasyonu durdur").
         if (Regex("(اوقف الملاحه|ايقاف الملاحه|navigation stoppen|stop navigation|navigasyonu durdur)").containsMatchIn(norm)) {
-            mapActivity.mapActions.stopNavigationWithoutConfirm()
+            mapEngine.stopNavigation()
             dismiss()
             return
         }
         if (Regex("(اعد حساب|اعاده حساب|route neu berechnen|recalculate|yeniden hesapla)").containsMatchIn(norm)) {
-            mapActivity.mapActions.recalculateRoute(false)
+            mapEngine.recalculateRoute()
             dismiss()
             return
         }
@@ -880,7 +882,7 @@ class AchourVoiceCommandController(
             val mode = app.settings.applicationMode ?: ApplicationMode.CAR
             val motorwayPref = app.settings.getCustomRoutingBooleanProperty("avoid_motorway", false)
             motorwayPref.setModeValue(mode, true)
-            mapActivity.mapActions.recalculateRoute(false)
+            mapEngine.recalculateRoute()
             dismiss()
             return
         }
@@ -1079,7 +1081,7 @@ class AchourVoiceCommandController(
         }
         val targets = app.targetPointsHelper
         targets.navigateToPoint(LatLon(candidate.lat, candidate.lon), true, -1, pd)
-        mapActivity.mapActions.startNavigation()
+        mapEngine.startNavigation()
 
         uiState = VoiceUiState.STARTING_NAVIGATION
         statusMessage = msg(
@@ -1101,12 +1103,13 @@ class AchourVoiceCommandController(
             dismiss()
         }
         // Always auto-dismiss quickly even if TTS stalls so the real OsmAnd navigation map is unobstructed.
-        autoDismissRunnable = Runnable {
+        val dismissTask = Runnable {
             if (uiState == VoiceUiState.STARTING_NAVIGATION) {
                 dismiss()
             }
         }
-        mainHandler.postDelayed(autoDismissRunnable!!, 2500L)
+        autoDismissRunnable = dismissTask
+        mainHandler.postDelayed(dismissTask, 2500L)
     }
 
     private fun promptDestinationConfirmation(candidate: VoiceDestinationCandidate, lang: String) {
@@ -1385,7 +1388,7 @@ class AchourVoiceCommandController(
         OsmAndTaskManager.executeTask(object : android.os.AsyncTask<Void, Void, List<VoiceDestinationCandidate>>() {
             override fun doInBackground(vararg params: Void?): List<VoiceDestinationCandidate> {
                 return try {
-                    val geocoder = Geocoder(mapActivity, AchourVoiceHelper.localeForLang(lang))
+                    val geocoder = Geocoder(activity, AchourVoiceHelper.localeForLang(lang))
                     geocoder.getFromLocationName(query, 4).orEmpty().map { addr ->
                         val title = listOfNotNull(addr.thoroughfare, addr.subThoroughfare)
                             .joinToString(" ").ifBlank { addr.featureName ?: query }

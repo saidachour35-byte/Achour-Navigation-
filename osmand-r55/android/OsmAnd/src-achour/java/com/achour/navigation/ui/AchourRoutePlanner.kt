@@ -1,9 +1,10 @@
 package com.achour.navigation.ui
 
+import com.achour.navigation.engine.AchourMapEngine
+import net.osmand.PlatformUtil
 import net.osmand.data.LatLon
 import net.osmand.data.PointDescription
 import net.osmand.plus.OsmandApplication
-import net.osmand.plus.activities.MapActivity
 import net.osmand.plus.routing.RoutingHelperUtils
 import net.osmand.plus.settings.backend.ApplicationMode
 import java.text.SimpleDateFormat
@@ -32,6 +33,8 @@ data class AchourRouteAvoidOption(
  * Does NOT alter voice providers or Phase 3/4 voice code.
  */
 object AchourRoutePlanner {
+
+    private val LOG = PlatformUtil.getLog(AchourRoutePlanner::class.java)
 
     private val CANDIDATE_MODES: List<ApplicationMode> = listOf(
         ApplicationMode.CAR,
@@ -77,16 +80,11 @@ object AchourRoutePlanner {
      * distance, duration, ETA, transport mode, and avoid options before starting navigation.
      */
     fun openRoutePreview(
-        mapActivity: MapActivity,
-        app: OsmandApplication,
+        mapEngine: AchourMapEngine,
         destination: LatLon,
         description: PointDescription
     ) {
-        val targets = app.targetPointsHelper
-        // Use current GPS location as start when available by clearing any stale custom start point
-        targets.clearStartPoint(false)
-        targets.navigateToPoint(destination, false, -1, description)
-        mapActivity.mapActions.enterRoutePlanningModeGivenGpx(null, null, null, true, false)
+        mapEngine.openRoutePreview(destination, description)
     }
 
     /**
@@ -94,7 +92,12 @@ object AchourRoutePlanner {
      */
     fun supportedModes(app: OsmandApplication): List<ApplicationMode> {
         return CANDIDATE_MODES.filter { mode ->
-            runCatching { app.getRouter(mode) != null }.getOrDefault(false)
+            try {
+                app.getRouter(mode) != null
+            } catch (t: Throwable) {
+                LOG.warn("Failed inspecting router for mode ${mode.stringKey}", t)
+                false
+            }
         }.ifEmpty { listOf(ApplicationMode.CAR) }
     }
 
@@ -137,18 +140,24 @@ object AchourRoutePlanner {
      * effective avoid toggles are rendered.
      */
     fun supportedAvoidOptions(app: OsmandApplication, mode: ApplicationMode): List<AchourRouteAvoidOption> {
-        val router = runCatching { app.getRouter(mode) }.getOrNull() ?: return emptyList()
-        val params = runCatching {
+        val params = try {
+            val router = app.getRouter(mode) ?: return emptyList()
             RoutingHelperUtils.getParametersForDerivedProfile(mode, router)
-        }.getOrNull() ?: return emptyList()
+        } catch (t: Throwable) {
+            LOG.warn("Failed loading avoid options for mode ${mode.stringKey}", t)
+            null
+        } ?: return emptyList()
         return KNOWN_AVOID_OPTIONS.filter { params.containsKey(it.key) }
     }
 
     fun supportsFastestShortest(app: OsmandApplication, mode: ApplicationMode): Boolean {
-        val router = runCatching { app.getRouter(mode) }.getOrNull() ?: return false
-        val params = runCatching {
+        val params = try {
+            val router = app.getRouter(mode) ?: return false
             RoutingHelperUtils.getParametersForDerivedProfile(mode, router)
-        }.getOrNull() ?: return false
+        } catch (t: Throwable) {
+            LOG.warn("Failed checking short_way support for mode ${mode.stringKey}", t)
+            null
+        } ?: return false
         return params.containsKey("short_way")
     }
 

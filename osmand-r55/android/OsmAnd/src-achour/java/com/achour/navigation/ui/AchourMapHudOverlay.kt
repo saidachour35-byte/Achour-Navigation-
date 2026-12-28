@@ -30,13 +30,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.appcompat.app.AppCompatActivity
 import com.achour.navigation.AchourSatelliteManager
 import com.achour.navigation.AchourSatelliteSource
 import com.achour.navigation.AchourVoiceHelper
+import com.achour.navigation.engine.AchourMapEngine
 import com.achour.navigation.voice.AchourVoiceCommandController
 import net.osmand.plus.OsmandApplication
 import net.osmand.plus.R
-import net.osmand.plus.activities.MapActivity
 
 private val AchourDeepNavy = Color(0xEE061B44)
 private val AchourSurface = Color(0xF00B1220)
@@ -56,11 +57,12 @@ private val AchourMuted = Color(0xFF94A3B8)
  */
 @Composable
 fun AchourMapHudOverlay(
-    mapActivity: MapActivity,
+    activity: AppCompatActivity,
+    mapEngine: AchourMapEngine,
     voiceController: AchourVoiceCommandController,
     refreshTick: Int
 ) {
-    val app = mapActivity.application as OsmandApplication
+    val app = mapEngine.app
     val config = LocalConfiguration.current
     val isLandscapeCompact = config.orientation == Configuration.ORIENTATION_LANDSCAPE || config.screenHeightDp < 540
 
@@ -78,7 +80,7 @@ fun AchourMapHudOverlay(
     }
     var routeTriggerTick by remember { mutableIntStateOf(0) }
     var isMapLinkedToGps by remember(refreshTick) {
-        mutableStateOf(mapActivity.mapViewTrackingUtilities.isMapLinkedToLocation)
+        mutableStateOf(mapEngine.isMapLinkedToLocation())
     }
 
     val activeLang = remember(refreshTick) {
@@ -112,20 +114,20 @@ fun AchourMapHudOverlay(
 
     fun openOfflineMaps() {
         closePopups()
-        mapActivity.startActivity(Intent(mapActivity, AchourOfflineMapsActivity::class.java))
+        activity.startActivity(Intent(activity, AchourOfflineMapsActivity::class.java))
     }
 
     fun openMapAppearanceSettings() {
         closePopups()
-        val intent = Intent(mapActivity, AchourSettingsActivity::class.java).apply {
+        val intent = Intent(activity, AchourSettingsActivity::class.java).apply {
             putExtra(AchourSettingsActivity.EXTRA_INITIAL_SECTION, AchourSettingsSection.MAP_APPEARANCE.name)
         }
-        mapActivity.startActivity(intent)
+        activity.startActivity(intent)
     }
 
     fun openAchourSettings() {
         closePopups()
-        mapActivity.startActivity(Intent(mapActivity, AchourSettingsActivity::class.java))
+        activity.startActivity(Intent(activity, AchourSettingsActivity::class.java))
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
@@ -319,7 +321,7 @@ fun AchourMapHudOverlay(
                     sizeDp = if (isLandscapeCompact) 42 else 46,
                     onClick = {
                         closePopups()
-                        mapActivity.mapViewTrackingUtilities.requestSwitchCompassToNextMode()
+                        mapEngine.cycleCompassMode()
                     }
                 )
 
@@ -336,7 +338,7 @@ fun AchourMapHudOverlay(
                     sizeDp = if (isLandscapeCompact) 42 else 46,
                     onClick = {
                         closePopups()
-                        mapActivity.mapViewTrackingUtilities.backToLocationImpl()
+                        mapEngine.recenterToLocation()
                         isMapLinkedToGps = true
                     }
                 )
@@ -439,7 +441,7 @@ fun AchourMapHudOverlay(
                                     showLayersMenu = false
                                 } else {
                                     Toast.makeText(
-                                        mapActivity,
+                                        activity,
                                         when (activeLang) {
                                             "ar" -> "نزّل حزمة الأقمار الصناعية أولاً للعمل دون إنترنت"
                                             "de" -> "Bitte zuerst Satellitenkacheln herunterladen"
@@ -449,7 +451,7 @@ fun AchourMapHudOverlay(
                                         Toast.LENGTH_SHORT
                                     ).show()
                                     showLayersMenu = false
-                                    mapActivity.startActivity(Intent(mapActivity, AchourSatelliteManagerActivity::class.java))
+                                    activity.startActivity(Intent(activity, AchourSatelliteManagerActivity::class.java))
                                 }
                             }
                         )
@@ -459,7 +461,7 @@ fun AchourMapHudOverlay(
                         TextButton(
                             onClick = {
                                 showLayersMenu = false
-                                mapActivity.startActivity(Intent(mapActivity, AchourSatelliteManagerActivity::class.java))
+                                activity.startActivity(Intent(activity, AchourSatelliteManagerActivity::class.java))
                             },
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(vertical = 4.dp)
@@ -580,7 +582,7 @@ fun AchourMapHudOverlay(
 
             if (showSavedPlacesSheet) {
                 AchourSavedPlacesSheet(
-                    mapActivity = mapActivity,
+                    mapEngine = mapEngine,
                     app = app,
                     activeLang = activeLang,
                     refreshTick = refreshTick,
@@ -591,7 +593,8 @@ fun AchourMapHudOverlay(
 
             if (showSearchSheet) {
                 AchourSearchSheet(
-                    mapActivity = mapActivity,
+                    activity = activity,
+                    mapEngine = mapEngine,
                     app = app,
                     activeLang = activeLang,
                     refreshTick = refreshTick,
@@ -603,7 +606,8 @@ fun AchourMapHudOverlay(
 
             // Real OsmAnd r5.5 Route Planning & Turn-by-Turn Driving HUD
             AchourNavigationOverlay(
-                mapActivity = mapActivity,
+                activity = activity,
+                mapEngine = mapEngine,
                 app = app,
                 activeLang = activeLang,
                 refreshTick = refreshTick,
@@ -612,7 +616,7 @@ fun AchourMapHudOverlay(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Inline voice command sheet rendered over MapActivity without activity navigation
+            // Inline voice command sheet rendered over AchourMainActivity without leaving the map
             AchourVoiceCommandOverlay(
                 controller = voiceController,
                 onOpenSearch = { openQuickSearch() },

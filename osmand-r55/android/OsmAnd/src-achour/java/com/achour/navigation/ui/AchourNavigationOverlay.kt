@@ -28,10 +28,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.appcompat.app.AppCompatActivity
+import com.achour.navigation.engine.AchourMapEngine
 import kotlinx.coroutines.delay
 import net.osmand.data.ValueHolder
 import net.osmand.plus.OsmandApplication
-import net.osmand.plus.activities.MapActivity
 import net.osmand.plus.routing.IRouteInformationListener
 import net.osmand.plus.routing.NextDirectionInfo
 import net.osmand.plus.settings.backend.ApplicationMode
@@ -163,13 +164,14 @@ private fun readNavSnapshot(app: OsmandApplication, activeLang: String): NavSnap
 }
 
 /**
- * Achour Navigation Route Planning & Active Driving HUD layered directly over OsmAnd r5.5's
- * real MapActivity. Uses OsmAnd's real route line, GPS tracking, turn-by-turn engine, and
- * respects the user's Phase 4 voice settings WITHOUT modifying Phase 3 or Phase 4 code.
+ * Achour Navigation Route Planning & Active Driving HUD rendered inside AchourMainActivity
+ * using [AchourMapEngine] over OsmAnd r5.5's real route line, GPS tracking, turn-by-turn engine,
+ * and Phase 4 voice settings WITHOUT modifying Phase 3 or Phase 4 code.
  */
 @Composable
 fun AchourNavigationOverlay(
-    mapActivity: MapActivity,
+    activity: AppCompatActivity,
+    mapEngine: AchourMapEngine,
     app: OsmandApplication,
     activeLang: String,
     refreshTick: Int,
@@ -468,7 +470,7 @@ fun AchourNavigationOverlay(
                     // Manual Recalculate button
                     IconButton(
                         onClick = {
-                            mapActivity.mapActions.recalculateRoute(false)
+                            mapEngine.recalculateRoute()
                             routeEventTick += 1
                         },
                         modifier = Modifier
@@ -592,7 +594,7 @@ fun AchourNavigationOverlay(
                         }
                         IconButton(
                             onClick = {
-                                mapActivity.mapActions.stopNavigationWithoutConfirm()
+                                mapEngine.stopNavigation()
                                 routeEventTick += 1
                             },
                             modifier = Modifier.size(32.dp)
@@ -770,8 +772,8 @@ fun AchourNavigationOverlay(
                                 )
                                 if (!snap.hasLocalMaps) {
                                     TextButton(onClick = {
-                                        val intent = Intent(mapActivity, AchourOfflineMapsActivity::class.java)
-                                        mapActivity.startActivity(intent)
+                                        val intent = Intent(activity, AchourOfflineMapsActivity::class.java)
+                                        activity.startActivity(intent)
                                     }) {
                                         Text(
                                             when (activeLang) {
@@ -894,7 +896,7 @@ fun AchourNavigationOverlay(
 
                         Button(
                             onClick = {
-                                mapActivity.mapActions.startNavigation()
+                                mapEngine.startNavigation()
                                 routeEventTick += 1
                             },
                             enabled = snap.isCalculated,
@@ -944,7 +946,7 @@ fun AchourNavigationOverlay(
                 Button(
                     onClick = {
                         showStopConfirm = false
-                        mapActivity.mapActions.stopNavigationWithoutConfirm()
+                        mapEngine.stopNavigation()
                         routeEventTick += 1
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = NavRed)

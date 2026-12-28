@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.os.LocaleListCompat
 import net.osmand.plus.OsmandApplication
 import net.osmand.plus.R
-import net.osmand.plus.activities.MapActivity
 import net.osmand.plus.helpers.SupportedLocale
 import java.util.Locale
 
@@ -46,7 +45,7 @@ class AchourLanguagePickerActivity : AppCompatActivity() {
 
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         if (prefs.getBoolean(KEY_LANGUAGE_SELECTED, false)) {
-            openMapActivity(false)
+            openMainActivity(false)
             return
         }
 
@@ -76,11 +75,11 @@ class AchourLanguagePickerActivity : AppCompatActivity() {
         }
 
         app.localeHelper.checkPreferredLocale()
-        openMapActivity(true)
+        openMainActivity(true)
     }
 
-    private fun openMapActivity(resetTask: Boolean) {
-        val target = Intent(this, MapActivity::class.java)
+    private fun openMainActivity(resetTask: Boolean) {
+        val target = Intent(this, AchourMainActivity::class.java)
         intent?.extras?.let { target.putExtras(it) }
         if (resetTask) {
             target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)

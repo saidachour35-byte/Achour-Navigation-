@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Achour Navigation standalone root layout.
+  Hosts OsmAnd r5.5's real MapViewWithLayers (2D Canvas + 3D OpenGL AtlasMapRendererView)
+  and Achour Navigation's Compose UI container, with zero OsmAnd drawers, HUD panels, or
+  placeholder stubs.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/achour_root_container"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF061B44">
+
+    <net.osmand.plus.views.MapViewWithLayers
+        android:id="@+id/map_view_with_layers"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <FrameLayout
+        android:id="@+id/achour_compose_root"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+</FrameLayout>

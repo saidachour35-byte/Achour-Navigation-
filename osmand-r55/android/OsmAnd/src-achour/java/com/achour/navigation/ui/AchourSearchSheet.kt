@@ -34,13 +34,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import androidx.appcompat.app.AppCompatActivity
+import com.achour.navigation.engine.AchourMapEngine
+import net.osmand.PlatformUtil
 import net.osmand.ResultMatcher
 import net.osmand.data.FavouritePoint
 import net.osmand.data.LatLon
 import net.osmand.data.PointDescription
 import net.osmand.plus.OsmAndTaskManager
 import net.osmand.plus.OsmandApplication
-import net.osmand.plus.activities.MapActivity
 import net.osmand.plus.settings.enums.HistorySource
 import net.osmand.search.core.ObjectType
 import net.osmand.search.core.SearchResult
@@ -49,6 +51,7 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
+private val SearchLog = PlatformUtil.getLog("AchourSearchSheet")
 private val SearchSurface = Color(0xF50B1220)
 private val SearchCard = Color(0xFF132038)
 private val SearchBorder = Color(0xFF1E3A5F)
@@ -89,7 +92,8 @@ private data class AchourSearchEntry(
  */
 @Composable
 fun AchourSearchSheet(
-    mapActivity: MapActivity,
+    activity: AppCompatActivity,
+    mapEngine: AchourMapEngine,
     app: OsmandApplication,
     activeLang: String,
     refreshTick: Int,
@@ -104,7 +108,12 @@ fun AchourSearchSheet(
     val focusRequester = remember { FocusRequester() }
     val refCenter = remember(refreshTick) { achourReferenceCenter(app) }
     val hasLocalMaps = remember(refreshTick) {
-        runCatching { app.resourceManager.isAnyMapInstalled }.getOrDefault(false)
+        try {
+            app.resourceManager.isAnyMapInstalled
+        } catch (t: Throwable) {
+            SearchLog.warn("Failed checking local installed maps", t)
+            false
+        }
     }
 
     var query by remember { mutableStateOf("") }
@@ -194,7 +203,7 @@ fun AchourSearchSheet(
                         "tr" -> Locale("tr", "TR")
                         else -> Locale.ENGLISH
                     }
-                    val geocoder = Geocoder(mapActivity, locale)
+                    val geocoder = Geocoder(activity, locale)
                     geocoder.getFromLocationName(q, 8).orEmpty().mapIndexed { idx, addr ->
                         val streetLine = listOfNotNull(addr.thoroughfare, addr.subThoroughfare).joinToString(" ").trim()
                         val title = streetLine.ifBlank { addr.featureName?.takeIf { it.isNotBlank() } ?: q }
@@ -353,7 +362,11 @@ fun AchourSearchSheet(
     }
 
     LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+        try {
+            focusRequester.requestFocus()
+        } catch (t: Throwable) {
+            SearchLog.warn("Failed requesting focus on search field", t)
+        }
     }
 
     LaunchedEffect(query) {
@@ -371,17 +384,17 @@ fun AchourSearchSheet(
     fun recordHistory(entry: AchourSearchEntry) {
         if (entry.source == SearchEntrySource.SAVED_PLACE || entry.source == SearchEntrySource.HISTORY) return
         val pd = PointDescription(entry.pointType, entry.title)
-        runCatching {
+        try {
             app.searchHistoryHelper.addNewItemToHistory(entry.lat, entry.lon, pd, HistorySource.SEARCH)
             dataVersion += 1
+        } catch (t: Throwable) {
+            SearchLog.warn("Failed recording search history item", t)
         }
     }
 
     fun showOnMap(entry: AchourSearchEntry) {
         recordHistory(entry)
-        mapActivity.mapView.setLatLon(entry.lat, entry.lon)
-        mapActivity.mapView.setIntZoom(entry.zoomHint)
-        mapActivity.mapView.refreshMap()
+        mapEngine.focusMapLocation(entry.lat, entry.lon, entry.zoomHint)
         onDismiss()
     }
 
@@ -389,7 +402,7 @@ fun AchourSearchSheet(
         recordHistory(entry)
         val latLon = LatLon(entry.lat, entry.lon)
         val pd = PointDescription(entry.pointType, entry.title)
-        AchourRoutePlanner.openRoutePreview(mapActivity, app, latLon, pd)
+        AchourRoutePlanner.openRoutePreview(mapEngine, latLon, pd)
         onRouteOpened()
         onDismiss()
     }
@@ -766,7 +779,7 @@ fun AchourSearchSheet(
                                         Button(
                                             onClick = {
                                                 onDismiss()
-                                                mapActivity.startActivity(Intent(mapActivity, AchourOfflineMapsActivity::class.java))
+                                                activity.startActivity(Intent(activity, AchourOfflineMapsActivity::class.java))
                                             },
                                             shape = RoundedCornerShape(10.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = SearchBlue)
