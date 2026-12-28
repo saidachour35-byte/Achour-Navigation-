@@ -72,8 +72,8 @@ class AchourVoiceCommandController(
         private set
 
     fun currentLang(): String {
-        val pref = app.settings.PREFERRED_LOCALE.get()
-        return AchourVoiceHelper.normalizeLang(pref?.ifBlank { Locale.getDefault().language } ?: Locale.getDefault().language)
+        val pref: String? = app.settings.PREFERRED_LOCALE.get()
+        return AchourVoiceHelper.normalizeLang(if (pref.isNullOrBlank()) "de" else pref)
     }
 
     fun openAndListen() {

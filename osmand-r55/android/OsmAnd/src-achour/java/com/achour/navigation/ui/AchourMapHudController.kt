@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.content.ContextCompat
 import com.achour.navigation.voice.AchourVoiceCommandController
 import net.osmand.PlatformUtil
+import net.osmand.SecondSplashScreenFragment
 import net.osmand.plus.OsmandApplication
 import net.osmand.plus.R
 import net.osmand.plus.activities.MapActivity
@@ -22,14 +23,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Safely attaches exactly ONE Jetpack Compose HUD overlay over OsmAnd's real MapActivity.
- * Guards strictly against duplicate view attachment across lifecycle events (resolving duplicate
- * HUD button inflation) without modifying upstream MapActivity.java.
+ * Guards strictly against duplicate view attachment across lifecycle events and suppresses
+ * OsmAnd's duplicate SecondSplashScreenFragment without modifying upstream MapActivity.java.
  */
 object AchourMapHudController : Application.ActivityLifecycleCallbacks {
 
     private val LOG = PlatformUtil.getLog(AchourMapHudController::class.java)
     private const val HUD_VIEW_TAG = "achour_compose_hud"
-
     private val registered = AtomicBoolean(false)
     private val controllers = WeakHashMap<MapActivity, AchourVoiceCommandController>()
     private val refreshTicks = WeakHashMap<MapActivity, androidx.compose.runtime.MutableIntState>()
@@ -43,12 +43,16 @@ object AchourMapHudController : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
         if (activity is MapActivity) {
+            SecondSplashScreenFragment.SHOW = false
+            runCatching { activity.fragmentsHelper.dismissSecondSplashScreen() }
             attachOnce(activity)
         }
     }
 
     override fun onActivityStarted(activity: Activity) {
         if (activity is MapActivity) {
+            SecondSplashScreenFragment.SHOW = false
+            runCatching { activity.fragmentsHelper.dismissSecondSplashScreen() }
             attachOnce(activity)
         }
     }

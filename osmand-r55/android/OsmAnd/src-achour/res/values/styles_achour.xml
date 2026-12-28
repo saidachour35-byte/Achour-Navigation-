@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <style name="AchourLaunchTheme" parent="SplashScreenBaseTheme">
+        <item name="android:windowBackground">@drawable/first_splash_screen_plus</item>
+        <item name="android:statusBarColor">@color/splash_screen_background_color</item>
+        <item name="android:navigationBarColor">@color/splash_screen_background_color</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
     <style name="AchourLanguagePickerTheme" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowBackground">#061B44</item>
         <item name="android:statusBarColor">#061B44</item>

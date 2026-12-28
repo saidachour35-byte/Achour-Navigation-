@@ -31,32 +31,22 @@
             android:value=""
             tools:replace="android:resource" />
 
-        <!-- Route launcher entry through AchourLanguagePickerActivity (first launch only).
-             All VIEW/SEND/GPX/osmand.net/CAR_MODE intent filters remain untouched on MapActivity. -->
-        <activity android:name="net.osmand.plus.activities.MapActivity">
-            <intent-filter tools:node="remove">
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-                <category android:name="android.intent.category.APP_MAPS" />
-            </intent-filter>
-        </activity>
+        <!-- Launch directly into OsmAnd's real MapActivity with a single Achour splash theme.
+             No intermediate language picker activity or duplicate splash transition. -->
+        <activity
+            android:name="net.osmand.plus.activities.MapActivity"
+            android:theme="@style/AchourLaunchTheme"
+            tools:replace="android:theme" />
 
+        <!-- Kept available for explicit in-app opening only; never launched at startup. -->
         <activity
             android:name="com.achour.navigation.ui.AchourLanguagePickerActivity"
             android:configChanges="locale|layoutDirection|orientation|screenSize|uiMode"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/app_name"
             android:launchMode="singleTop"
             android:screenOrientation="unspecified"
-            android:theme="@style/AchourLanguagePickerTheme">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-                <category android:name="android.intent.category.APP_MAPS" />
-            </intent-filter>
-        </activity>
+            android:theme="@style/AchourLanguagePickerTheme" />
 
         <activity
             android:name="com.achour.navigation.ui.AchourVoiceSettingsActivity"
