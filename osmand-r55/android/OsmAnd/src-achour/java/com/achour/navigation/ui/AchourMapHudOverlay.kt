@@ -1,16 +1,20 @@
 package com.achour.navigation.ui
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -46,7 +50,6 @@ import net.osmand.plus.OsmandApplication
 import net.osmand.plus.R
 import net.osmand.plus.activities.MapActivity
 import net.osmand.plus.dashboard.DashboardType
-import net.osmand.plus.download.DownloadActivity
 import net.osmand.plus.helpers.SupportedLocale
 import net.osmand.plus.settings.fragments.BaseSettingsFragment
 import net.osmand.plus.settings.fragments.SettingsScreenType
@@ -86,6 +89,8 @@ fun AchourMapHudOverlay(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showSearchSheet by remember { mutableStateOf(false) }
     var showSavedPlacesSheet by remember { mutableStateOf(false) }
+    val uiColors = AchourPreferences.resolveColors(app, isSystemInDarkTheme())
+    val uiScale = remember(refreshTick) { AchourPreferences.getUiTextScale(app) }
     var isRoutingActive by remember {
         mutableStateOf(app.routingHelper.isRoutePlanningMode || app.routingHelper.isFollowingMode)
     }
@@ -130,10 +135,7 @@ fun AchourMapHudOverlay(
 
     fun openOfflineMaps() {
         closePopups()
-        val intent = Intent(mapActivity, DownloadActivity::class.java).apply {
-            putExtra(DownloadActivity.TAB_TO_OPEN, DownloadActivity.LOCAL_TAB)
-        }
-        mapActivity.startActivity(intent)
+        mapActivity.startActivity(Intent(mapActivity, AchourOfflineMapsActivity::class.java))
     }
 
     fun openOsmAndLayers() {
@@ -144,6 +146,22 @@ fun AchourMapHudOverlay(
     fun openFullOsmAndSettings() {
         closePopups()
         BaseSettingsFragment.showInstance(mapActivity, SettingsScreenType.MAIN_SETTINGS)
+    }
+
+    val settingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            when (result.data?.getStringExtra(AchourSettingsActivity.EXTRA_MAP_ACTION)) {
+                AchourSettingsActivity.ACTION_CONFIGURE_MAP -> openOsmAndLayers()
+                AchourSettingsActivity.ACTION_FULL_OSMAND_SETTINGS -> openFullOsmAndSettings()
+            }
+        }
+    }
+
+    fun openAchourSettings() {
+        closePopups()
+        settingsLauncher.launch(Intent(mapActivity, AchourSettingsActivity::class.java))
     }
 
     fun switchLanguageAndReload(localeCode: String) {
@@ -220,9 +238,9 @@ fun AchourMapHudOverlay(
 
                 // Search bar + integrated Voice Microphone button
                 Surface(
-                    color = AchourSurface,
+                    color = uiColors.surface,
                     shape = RoundedCornerShape(28.dp),
-                    border = BorderStroke(1.dp, AchourBorder),
+                    border = BorderStroke(1.dp, uiColors.border),
                     shadowElevation = 8.dp,
                     modifier = Modifier
                         .weight(1f)
@@ -239,7 +257,7 @@ fun AchourMapHudOverlay(
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = null,
-                            tint = AchourSky,
+                            tint = uiColors.accent,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
@@ -249,8 +267,8 @@ fun AchourMapHudOverlay(
                                 "tr" -> "Achour'da ara…"
                                 else -> "Search here…"
                             },
-                            color = AchourMuted,
-                            fontSize = if (isLandscapeCompact) 13.sp else 14.sp,
+                            color = uiColors.muted,
+                            fontSize = ((if (isLandscapeCompact) 13f else 14f) * uiScale).sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -266,7 +284,7 @@ fun AchourMapHudOverlay(
                                     color = if (voiceController.isActivelyListening) {
                                         Color(0xFFDC2626)
                                     } else {
-                                        AchourBlue
+                                        uiColors.primary
                                     },
                                     shape = CircleShape
                                 )
@@ -288,17 +306,14 @@ fun AchourMapHudOverlay(
 
                 // Independent Settings button
                 Surface(
-                    color = if (showSettingsSheet) AchourBlue else AchourSurface,
+                    color = uiColors.surface,
                     shape = CircleShape,
-                    border = BorderStroke(1.dp, AchourBorder),
+                    border = BorderStroke(1.dp, uiColors.border),
                     shadowElevation = 6.dp,
                     modifier = Modifier.size(if (isLandscapeCompact) 42.dp else 46.dp)
                 ) {
                     IconButton(
-                        onClick = {
-                            showLayersMenu = false
-                            showSettingsSheet = !showSettingsSheet
-                        }
+                        onClick = { openAchourSettings() }
                     ) {
                         Icon(
                             imageVector = Icons.Default.Settings,
@@ -716,9 +731,9 @@ fun AchourMapHudOverlay(
 
             // 4. BOTTOM NAVIGATION BAR: 4 real sections (Map / Saved / Offline Maps / Settings)
             if (!isRoutingActive) Surface(
-                color = AchourSurface,
+                color = uiColors.surface,
                 shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                border = BorderStroke(1.dp, AchourBorder),
+                border = BorderStroke(1.dp, uiColors.border),
                 shadowElevation = 12.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -785,11 +800,7 @@ fun AchourMapHudOverlay(
                         selected = showSettingsSheet,
                         compact = isLandscapeCompact,
                         modifier = Modifier.weight(1f),
-                        onClick = {
-                            val openNext = !showSettingsSheet
-                            closePopups()
-                            showSettingsSheet = openNext
-                        }
+                        onClick = { openAchourSettings() }
                     )
                 }
             }

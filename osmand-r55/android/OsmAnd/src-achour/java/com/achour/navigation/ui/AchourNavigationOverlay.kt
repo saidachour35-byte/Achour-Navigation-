@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,11 +32,12 @@ import kotlinx.coroutines.delay
 import net.osmand.data.ValueHolder
 import net.osmand.plus.OsmandApplication
 import net.osmand.plus.activities.MapActivity
-import net.osmand.plus.download.DownloadActivity
 import net.osmand.plus.routing.IRouteInformationListener
 import net.osmand.plus.routing.NextDirectionInfo
 import net.osmand.plus.settings.backend.ApplicationMode
 import net.osmand.router.TurnType
+import net.osmand.shared.settings.enums.SpeedConstants
+import kotlin.math.roundToInt
 
 private val NavSurface = Color(0xF508142B)
 private val NavCard = Color(0xFF102242)
@@ -66,7 +68,10 @@ private data class NavSnapshot(
     val routeError: String = "",
     val hasGps: Boolean = false,
     val hasLocalMaps: Boolean = false,
-    val activeMode: ApplicationMode = ApplicationMode.CAR
+    val activeMode: ApplicationMode = ApplicationMode.CAR,
+    val currentSpeedDisplay: Int? = null,
+    val speedLimitDisplay: Int? = null,
+    val speedUnitLabel: String = "km/h"
 )
 
 private fun readNavSnapshot(app: OsmandApplication, activeLang: String): NavSnapshot {
@@ -111,6 +116,28 @@ private fun readNavSnapshot(app: OsmandApplication, activeLang: String): NavSnap
             ?: ""
     }.getOrDefault("")
 
+    val speedUnit = app.settings.SPEED_SYSTEM.get() ?: SpeedConstants.KILOMETERS_PER_HOUR
+    val (speedFactor, speedLabel) = when (speedUnit) {
+        SpeedConstants.MILES_PER_HOUR -> 2.23694f to "mph"
+        SpeedConstants.METERS_PER_SECOND -> 1.0f to "m/s"
+        SpeedConstants.NAUTICALMILES_PER_HOUR -> 1.94384f to "kn"
+        else -> 3.6f to "km/h"
+    }
+    val loc = app.locationProvider.lastKnownLocation
+    val currentSpeed = if (loc != null && loc.hasSpeed() && loc.speed >= 0f) {
+        (loc.speed * speedFactor).roundToInt()
+    } else null
+    val rawMaxSpeed = if (isFollowing && isReady) {
+        runCatching {
+            val seg = rh.currentSegmentResult
+            if (seg != null && seg.getObject() != null) {
+                seg.getObject().getMaximumSpeed(seg.isForwardDirection)
+            } else 0f
+        }.getOrDefault(0f)
+    } else 0f
+    // OsmAnd stores maxSpeed in m/s; filter out NONE_MAX_SPEED (very large sentinel) and zero
+    val speedLimit = if (rawMaxSpeed in 1f..90f) (rawMaxSpeed * speedFactor).roundToInt() else null
+
     return NavSnapshot(
         isFollowing = isFollowing,
         isPlanning = isPlanning,
@@ -126,9 +153,12 @@ private fun readNavSnapshot(app: OsmandApplication, activeLang: String): NavSnap
         currentStreet = currentStreetObj?.text?.takeIf { it.isNotBlank() } ?: fallbackStreet,
         destinationName = destName,
         routeError = routeError,
-        hasGps = app.locationProvider.lastKnownLocation != null,
+        hasGps = loc != null,
         hasLocalMaps = runCatching { app.resourceManager.isAnyMapInstalled }.getOrDefault(false),
-        activeMode = app.settings.applicationMode ?: ApplicationMode.CAR
+        activeMode = app.settings.applicationMode ?: ApplicationMode.CAR,
+        currentSpeedDisplay = currentSpeed,
+        speedLimitDisplay = speedLimit,
+        speedUnitLabel = speedLabel
     )
 }
 
@@ -150,6 +180,12 @@ fun AchourNavigationOverlay(
     val config = LocalConfiguration.current
     val isLandscapeCompact = config.orientation == Configuration.ORIENTATION_LANDSCAPE || config.screenHeightDp < 540
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val showSpeedo = remember(refreshTick) { AchourPreferences.isShowSpeedometer(app) }
+    val showSpeedLimit = remember(refreshTick) { AchourPreferences.isShowSpeedLimit(app) }
+    val showStreet = remember(refreshTick) { AchourPreferences.isShowCurrentStreet(app) }
+    val showEtaBar = remember(refreshTick) { AchourPreferences.isShowEtaBar(app) }
+    val uiColors = AchourPreferences.resolveColors(app, isSystemInDarkTheme())
+    val uiScale = remember(refreshTick) { AchourPreferences.getUiTextScale(app) }
 
     var routeEventTick by remember { mutableIntStateOf(0) }
     var previousRouteMetrics by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -315,24 +351,66 @@ fun AchourNavigationOverlay(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        if (snap.currentStreet.isNotBlank()) {
+                        if (showStreet && snap.currentStreet.isNotBlank()) {
                             Text(
                                 text = snap.currentStreet,
-                                color = NavMuted,
-                                fontSize = 11.5.sp,
+                                color = uiColors.muted,
+                                fontSize = (11.5f * uiScale).sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
+
+                    // Real current GPS speed & road speed limit badges (only when real data exists)
+                    if ((showSpeedo && snap.currentSpeedDisplay != null) || (showSpeedLimit && snap.speedLimitDisplay != null)) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (showSpeedLimit && snap.speedLimitDisplay != null) {
+                                Surface(
+                                    color = Color.White,
+                                    shape = CircleShape,
+                                    border = BorderStroke(3.dp, Color(0xFFDC2626)),
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "${snap.speedLimitDisplay}",
+                                            color = Color(0xFF0F172A),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
+                            }
+                            if (showSpeedo && snap.currentSpeedDisplay != null) {
+                                val overLimit = snap.speedLimitDisplay != null && snap.currentSpeedDisplay > snap.speedLimitDisplay
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = "${snap.currentSpeedDisplay}",
+                                        color = if (overLimit) Color(0xFFF87171) else uiColors.text,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        text = snap.speedUnitLabel,
+                                        color = uiColors.muted,
+                                        fontSize = 9.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
-            // Bottom Compact Navigation Metrics & Stop Control
-            Surface(
-                color = NavSurface,
+            // Bottom Compact Navigation Metrics & Stop Control (respects showEtaBar toggle)
+            if (showEtaBar) Surface(
+                color = uiColors.surface,
                 shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                border = BorderStroke(1.dp, NavBorder),
+                border = BorderStroke(1.dp, uiColors.border),
                 shadowElevation = 14.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -369,7 +447,7 @@ fun AchourNavigationOverlay(
                             "tr" -> "Süre"
                             else -> "Time"
                         },
-                        valueColor = NavText,
+                        valueColor = uiColors.text,
                         modifier = Modifier.weight(1f)
                     )
                     // Remaining Distance
@@ -381,7 +459,7 @@ fun AchourNavigationOverlay(
                             "tr" -> "Mesafe"
                             else -> "Dist"
                         },
-                        valueColor = NavSky,
+                        valueColor = uiColors.accent,
                         modifier = Modifier.weight(1f)
                     )
 
@@ -393,12 +471,12 @@ fun AchourNavigationOverlay(
                         },
                         modifier = Modifier
                             .size(if (isLandscapeCompact) 38.dp else 42.dp)
-                            .background(NavCard, CircleShape)
+                            .background(uiColors.card, CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = null,
-                            tint = NavSky,
+                            tint = uiColors.accent,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -423,6 +501,29 @@ fun AchourNavigationOverlay(
                             fontWeight = FontWeight.Bold
                         )
                     }
+                }
+            } else {
+                // Minimal stop control even when ETA bar is hidden
+                Button(
+                    onClick = { showStopConfirm = true },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = NavRed),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(14.dp)
+                ) {
+                    Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = when (activeLang) {
+                            "ar" -> "إيقاف"
+                            "de" -> "Stopp"
+                            "tr" -> "Durdur"
+                            else -> "Stop"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         } else {
@@ -667,9 +768,7 @@ fun AchourNavigationOverlay(
                                 )
                                 if (!snap.hasLocalMaps) {
                                     TextButton(onClick = {
-                                        val intent = Intent(mapActivity, DownloadActivity::class.java).apply {
-                                            putExtra(DownloadActivity.TAB_TO_OPEN, DownloadActivity.DOWNLOAD_TAB)
-                                        }
+                                        val intent = Intent(mapActivity, AchourOfflineMapsActivity::class.java)
                                         mapActivity.startActivity(intent)
                                     }) {
                                         Text(

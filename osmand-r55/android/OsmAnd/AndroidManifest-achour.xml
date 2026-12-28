@@ -69,6 +69,20 @@
             android:label="@string/achour_cars_title"
             android:theme="@style/AchourLanguagePickerTheme" />
 
+        <activity
+            android:name="com.achour.navigation.ui.AchourOfflineMapsActivity"
+            android:configChanges="locale|layoutDirection|orientation|screenSize|uiMode"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/AchourLanguagePickerTheme" />
+
+        <activity
+            android:name="com.achour.navigation.ui.AchourSettingsActivity"
+            android:configChanges="locale|layoutDirection|orientation|screenSize|uiMode"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/AchourLanguagePickerTheme" />
+
     </application>
 
 </manifest>
