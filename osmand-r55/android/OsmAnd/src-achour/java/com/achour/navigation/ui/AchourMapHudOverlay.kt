@@ -1,3 +1,4 @@
+
 package com.achour.navigation.ui
 
 import android.content.Intent
@@ -36,6 +37,8 @@ import com.achour.navigation.engine.AchourMapEngine
 import com.achour.navigation.voice.AchourVoiceCommandController
 import net.osmand.plus.OsmandApplication
 import net.osmand.plus.R
+import java.util.Locale
+import kotlinx.coroutines.delay
 
 private val AchourDeepNavy = Color(0xEE061B44)
 private val AchourSurface = Color(0xF00B1220)
@@ -293,11 +296,7 @@ fun AchourMapHudOverlay(
                         "tr" -> "Katmanlar"
                         else -> "Layers"
                     },
-                    tint = if (satMode == AchourSatelliteManager.MODE_STANDARD && !showLayersMenu) {
-                        AchourText
-                    } else {
-                        AchourSky
-                    },
+                    tint = if (showLayersMenu) AchourSky else AchourText,
                     containerColor = if (showLayersMenu) AchourBlue else AchourSurface,
                     sizeDp = if (isLandscapeCompact) 42 else 46,
                     onClick = {
