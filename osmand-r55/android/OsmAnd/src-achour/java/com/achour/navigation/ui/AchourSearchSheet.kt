@@ -96,6 +96,7 @@ fun AchourSearchSheet(
     activeLang: String,
     refreshTick: Int,
     onStartVoice: () -> Unit,
+    onRouteOpened: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val config = LocalConfiguration.current
@@ -392,8 +393,8 @@ fun AchourSearchSheet(
         recordHistory(entry)
         val latLon = LatLon(entry.lat, entry.lon)
         val pd = PointDescription(entry.pointType, entry.title)
-        app.targetPointsHelper.navigateToPoint(latLon, true, -1, pd)
-        mapActivity.mapActions.startNavigation()
+        AchourRoutePlanner.openRoutePreview(mapActivity, app, latLon, pd)
+        onRouteOpened()
         onDismiss()
     }
 

@@ -41,7 +41,7 @@ import com.achour.navigation.AchourSatelliteSource
 import com.achour.navigation.AchourVoiceHelper
 import com.achour.navigation.cars.AchourCarModels
 import com.achour.navigation.voice.AchourVoiceCommandController
-import com.achour.navigation.voice.VoiceUiState
+import com.achour.navigation.voice.AchourVoicePackManager
 import net.osmand.plus.OsmandApplication
 import net.osmand.plus.R
 import net.osmand.plus.activities.MapActivity
@@ -86,6 +86,10 @@ fun AchourMapHudOverlay(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showSearchSheet by remember { mutableStateOf(false) }
     var showSavedPlacesSheet by remember { mutableStateOf(false) }
+    var isRoutingActive by remember {
+        mutableStateOf(app.routingHelper.isRoutePlanningMode || app.routingHelper.isFollowingMode)
+    }
+    var routeTriggerTick by remember { mutableIntStateOf(0) }
     var isMapLinkedToGps by remember(refreshTick) {
         mutableStateOf(mapActivity.mapViewTrackingUtilities.isMapLinkedToLocation)
     }
@@ -110,6 +114,13 @@ fun AchourMapHudOverlay(
     fun openQuickSearch() {
         closePopups()
         showSearchSheet = true
+    }
+
+    LaunchedEffect(voiceController) {
+        voiceController.setReturnToSearchCallback {
+            closePopups()
+            showSearchSheet = true
+        }
     }
 
     fun openSavedPlaces() {
@@ -151,6 +162,7 @@ fun AchourMapHudOverlay(
             }
         }
         runCatching { app.localeHelper.checkPreferredLocale() }
+        runCatching { AchourVoicePackManager.applySavedProviderForLang(app, mapActivity, localeCode) }
         mapActivity.recreate()
     }
 
@@ -174,7 +186,8 @@ fun AchourMapHudOverlay(
             }
 
             // 1. TOP BAR: Static Achour logo badge + Search pill + Mic + independent Settings button
-            Row(
+            // Hidden during route planning / active driving so the map and turn banner stay uncluttered
+            if (!isRoutingActive) Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
@@ -250,7 +263,7 @@ fun AchourMapHudOverlay(
                             modifier = Modifier
                                 .size(if (isLandscapeCompact) 32.dp else 36.dp)
                                 .background(
-                                    color = if (voiceController.uiState == VoiceUiState.LISTENING) {
+                                    color = if (voiceController.isActivelyListening) {
                                         Color(0xFFDC2626)
                                     } else {
                                         AchourBlue
@@ -702,7 +715,7 @@ fun AchourMapHudOverlay(
             }
 
             // 4. BOTTOM NAVIGATION BAR: 4 real sections (Map / Saved / Offline Maps / Settings)
-            Surface(
+            if (!isRoutingActive) Surface(
                 color = AchourSurface,
                 shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
                 border = BorderStroke(1.dp, AchourBorder),
@@ -787,6 +800,7 @@ fun AchourMapHudOverlay(
                     app = app,
                     activeLang = activeLang,
                     refreshTick = refreshTick,
+                    onRouteOpened = { routeTriggerTick += 1 },
                     onDismiss = { showSavedPlacesSheet = false }
                 )
             }
@@ -798,13 +812,26 @@ fun AchourMapHudOverlay(
                     activeLang = activeLang,
                     refreshTick = refreshTick,
                     onStartVoice = { voiceController.openAndListen() },
+                    onRouteOpened = { routeTriggerTick += 1 },
                     onDismiss = { showSearchSheet = false }
                 )
             }
 
+            // Real OsmAnd r5.5 Route Planning & Turn-by-Turn Driving HUD
+            AchourNavigationOverlay(
+                mapActivity = mapActivity,
+                app = app,
+                activeLang = activeLang,
+                refreshTick = refreshTick,
+                routeTriggerTick = routeTriggerTick,
+                onStateChanged = { active -> isRoutingActive = active },
+                modifier = Modifier.fillMaxSize()
+            )
+
             // Inline voice command sheet rendered over MapActivity without activity navigation
             AchourVoiceCommandOverlay(
                 controller = voiceController,
+                onOpenSearch = { openQuickSearch() },
                 modifier = Modifier.fillMaxSize()
             )
         }

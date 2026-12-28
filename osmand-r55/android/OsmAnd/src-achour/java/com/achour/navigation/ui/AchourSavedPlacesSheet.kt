@@ -105,6 +105,7 @@ fun AchourSavedPlacesSheet(
     app: OsmandApplication,
     activeLang: String,
     refreshTick: Int,
+    onRouteOpened: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val config = LocalConfiguration.current
@@ -135,8 +136,8 @@ fun AchourSavedPlacesSheet(
     fun navigateToPlace(fp: FavouritePoint) {
         val latLon = LatLon(fp.latitude, fp.longitude)
         val pd = PointDescription(PointDescription.POINT_TYPE_FAVORITE, fp.name)
-        app.targetPointsHelper.navigateToPoint(latLon, true, -1, pd)
-        mapActivity.mapActions.startNavigation()
+        AchourRoutePlanner.openRoutePreview(mapActivity, app, latLon, pd)
+        onRouteOpened()
         onDismiss()
     }
 

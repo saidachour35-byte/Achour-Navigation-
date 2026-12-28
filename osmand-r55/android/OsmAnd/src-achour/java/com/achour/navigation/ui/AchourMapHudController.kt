@@ -72,8 +72,17 @@ object AchourMapHudController : Application.ActivityLifecycleCallbacks {
         }
     }
 
-    override fun onActivityPaused(activity: Activity) {}
-    override fun onActivityStopped(activity: Activity) {}
+    override fun onActivityPaused(activity: Activity) {
+        if (activity is MapActivity) {
+            controllers[activity]?.pauseForBackground()
+        }
+    }
+
+    override fun onActivityStopped(activity: Activity) {
+        if (activity is MapActivity) {
+            controllers[activity]?.pauseForBackground()
+        }
+    }
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
 
     override fun onActivityDestroyed(activity: Activity) {

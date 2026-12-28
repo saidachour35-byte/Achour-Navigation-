@@ -77,6 +77,32 @@ public final class AchourVoiceHelper {
 		lastAppliedVoiceName = null;
 	}
 
+	private static final String KEY_PROVIDER_PREFIX = "selected_osmand_provider_";
+
+	public static void saveSelectedProvider(
+			@NonNull Context context,
+			@NonNull String langCode,
+			@NonNull String providerDirName
+	) {
+		context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+				.edit()
+				.putString(KEY_PROVIDER_PREFIX + normalizeLang(langCode), providerDirName)
+				.apply();
+	}
+
+	@Nullable
+	public static String getSelectedProvider(@NonNull Context context, @NonNull String langCode) {
+		return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+				.getString(KEY_PROVIDER_PREFIX + normalizeLang(langCode), null);
+	}
+
+	public static void clearSelectedProvider(@NonNull Context context, @NonNull String langCode) {
+		context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+				.edit()
+				.remove(KEY_PROVIDER_PREFIX + normalizeLang(langCode))
+				.apply();
+	}
+
 	/**
 	 * Invoked via guarded reflection from JsTtsCommandPlayer.onSuccessfulTtsInit().
 	 */
