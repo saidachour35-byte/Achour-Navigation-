@@ -1,44 +1,69 @@
 # Achour Navigation 3D Vehicle Material
+# Note: OsmAnd ObjParser uses `Kd` and `d`. `car_paint` is updated live by AchourCarModels.kt.
 newmtl car_paint
 Kd 0.0100 0.5200 0.7800
-Ks 0.65 0.65 0.65
+Ks 0.72 0.74 0.78
 Ns 96.0
 d 1.0
 
 newmtl glass
-Kd 0.07 0.11 0.18
-Ks 0.85 0.92 1.00
-Ns 120.0
-d 1.0
+Kd 0.06 0.11 0.19
+Ks 0.90 0.94 1.00
+Ns 128.0
+d 0.96
 
 newmtl tire
-Kd 0.06 0.07 0.09
+Kd 0.06 0.065 0.075
 d 1.0
 
 newmtl rim
-Kd 0.72 0.76 0.82
+Kd 0.78 0.81 0.86
 d 1.0
 
 newmtl chrome
-Kd 0.82 0.86 0.90
+Kd 0.88 0.90 0.94
+d 1.0
+
+newmtl cladding
+Kd 0.11 0.12 0.14
 d 1.0
 
 newmtl grille
-Kd 0.08 0.09 0.11
+Kd 0.05 0.06 0.08
 d 1.0
 
 newmtl headlight
-Kd 0.99 0.97 0.82
+Kd 0.98 0.97 0.86
+d 1.0
+
+newmtl drl
+Kd 0.90 0.96 1.00
 d 1.0
 
 newmtl taillight
-Kd 0.88 0.12 0.12
+Kd 0.86 0.09 0.10
 d 1.0
 
-newmtl chevy_gold
-Kd 0.90 0.72 0.16
+newmtl plate
+Kd 0.90 0.92 0.95
 d 1.0
 
-newmtl ford_blue
-Kd 0.04 0.28 0.66
+newmtl exhaust
+Kd 0.55 0.58 0.62
+d 1.0
+
+newmtl badge_gold
+Kd 0.88 0.70 0.16
+d 1.0
+
+newmtl badge_blue
+Kd 0.06 0.30 0.70
+d 1.0
+
+newmtl badge_silver
+Kd 0.84 0.87 0.92
+d 1.0
+
+newmtl badge_red
+Kd 0.78 0.10 0.12
 d 1.0

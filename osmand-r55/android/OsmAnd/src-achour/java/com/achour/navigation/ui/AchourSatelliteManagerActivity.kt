@@ -127,7 +127,7 @@ private fun AchourSatelliteScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "OsmAnd TileLayer · SQLite (.sqlitedb)",
+                                text = "TileLayer · SQLite (.sqlitedb)",
                                 fontSize = 11.sp,
                                 color = Color(0xFF94A3B8)
                             )
@@ -147,7 +147,7 @@ private fun AchourSatelliteScreen(
                 Text(
                     text = when (lang) {
                         "ar" -> "وضع عرض الخريطة"
-                        "de" -> "Kartenmodus (direkt auf OsmAnd-Karte)"
+                        "de" -> "Kartenmodus"
                         "tr" -> "Harita Görünüm Modu"
                         else -> "Active Map Mode"
                     },
@@ -193,7 +193,7 @@ private fun AchourSatelliteScreen(
                                         }
                                         AchourSatelliteManager.MODE_SATELLITE_ONLINE -> when (lang) {
                                             "ar" -> "تم تفعيل طبقة الأقمار الصناعية عبر الإنترنت."
-                                            "de" -> "Online-Satellitenkarte auf OsmAnd aktiviert."
+                                            "de" -> "Online-Satellitenkarte aktiviert."
                                             else -> "Live online satellite layer active."
                                         }
                                         else -> when (lang) {

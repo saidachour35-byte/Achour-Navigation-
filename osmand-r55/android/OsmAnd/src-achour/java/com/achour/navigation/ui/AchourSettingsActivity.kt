@@ -1,6 +1,5 @@
 package com.achour.navigation.ui
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -75,14 +74,16 @@ private enum class AchourSettingsSection {
 class AchourSettingsActivity : AppCompatActivity() {
 
     companion object {
-        const val EXTRA_MAP_ACTION = "achour_map_action"
-        const val ACTION_CONFIGURE_MAP = "configure_map"
-        const val ACTION_FULL_OSMAND_SETTINGS = "full_osmand_settings"
+        const val EXTRA_INITIAL_SECTION = "achour_initial_section"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as OsmandApplication
+        val initialSection = runCatching {
+            val raw = intent.getStringExtra(EXTRA_INITIAL_SECTION)
+            if (raw.isNullOrBlank()) AchourSettingsSection.HUB else AchourSettingsSection.valueOf(raw)
+        }.getOrDefault(AchourSettingsSection.HUB)
 
         setContent {
             var uiRevision by remember { mutableIntStateOf(0) }
@@ -115,6 +116,7 @@ class AchourSettingsActivity : AppCompatActivity() {
                         lang = activeLang,
                         colors = colors,
                         textScale = textScale,
+                        initialSection = initialSection,
                         onUiChanged = { uiRevision += 1 },
                         onApplyLanguage = { code ->
                             applyLanguageWithoutDownloadingVoices(app, code)
@@ -133,10 +135,6 @@ class AchourSettingsActivity : AppCompatActivity() {
                         },
                         onOpenCarGarage = {
                             startActivity(Intent(this, AchourCarGarageActivity::class.java))
-                        },
-                        onReturnMapAction = { action ->
-                            setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_MAP_ACTION, action))
-                            finish()
                         },
                         onExit = { finish() }
                     )
@@ -170,16 +168,16 @@ private fun AchourSettingsRoot(
     lang: String,
     colors: AchourUiColors,
     textScale: Float,
+    initialSection: AchourSettingsSection,
     onUiChanged: () -> Unit,
     onApplyLanguage: (String) -> Unit,
     onOpenOfflineMaps: () -> Unit,
     onOpenSatellite: () -> Unit,
     onOpenVoiceSettings: () -> Unit,
     onOpenCarGarage: () -> Unit,
-    onReturnMapAction: (String) -> Unit,
     onExit: () -> Unit
 ) {
-    var section by remember { mutableStateOf(AchourSettingsSection.HUB) }
+    var section by remember { mutableStateOf(initialSection) }
     val config = LocalConfiguration.current
     val isLandscapeCompact = config.orientation == Configuration.ORIENTATION_LANDSCAPE || config.screenHeightDp < 540
     val settings = app.settings
@@ -257,7 +255,7 @@ private fun AchourSettingsRoot(
 
                         HubRow(Icons.Default.DirectionsCar, colors.accent,
                             t(lang, "مؤشر السيارة", "Fahrzeugsymbol", "Araç İşaretçisi", "Vehicle Marker"),
-                            activeCar.modelName,
+                            AchourCarModels.getActiveVehicleLabel(app),
                             colors, textScale) { section = AchourSettingsSection.CAR_MARKER }
 
                         HubRow(Icons.Default.Navigation, colors.success,
@@ -286,8 +284,8 @@ private fun AchourSettingsRoot(
                             colors, textScale) { section = AchourSettingsSection.STORAGE }
 
                         HubRow(Icons.Default.Info, colors.muted,
-                            t(lang, "حول التطبيق", "Über die App", "Uygulama Hakkında", "About"),
-                            "Achour Navigation · OsmAnd r5.5",
+                            t(lang, "حول التطبيق والتراخيص", "Über die App & Lizenzen", "Hakkında ve Lisanslar", "About & Licenses"),
+                            "Achour Navigation",
                             colors, textScale) { section = AchourSettingsSection.ABOUT }
                     }
 
@@ -487,7 +485,7 @@ private fun AchourSettingsRoot(
                         )
 
                         if (availableRenderers.isNotEmpty()) {
-                            SectionLabel(t(lang, "أسلوب رسم الخريطة (OsmAnd)", "Kartenstil (OsmAnd)", "Harita Stili (OsmAnd)", "Map Style (OsmAnd)"), colors)
+                            SectionLabel(t(lang, "أسلوب رسم الخريطة", "Kartenstil", "Harita Stili", "Map Style"), colors)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -509,11 +507,6 @@ private fun AchourSettingsRoot(
                             }
                         }
 
-                        HubRow(Icons.Default.Layers, colors.accent,
-                            t(lang, "المزيد من طبقات وعناصر OsmAnd", "Weitere OsmAnd-Ebenen", "Diğer OsmAnd Katmanları", "More OsmAnd Map Layers"),
-                            t(lang, "يفتح لوحة Configure Map الرسمية", "Öffnet Karte konfigurieren", "Harita Yapılandır panelini açar", "Opens official Configure Map"),
-                            colors, textScale) { onReturnMapAction(AchourSettingsActivity.ACTION_CONFIGURE_MAP) }
-
                         HubRow(Icons.Default.SatelliteAlt, colors.accent,
                             t(lang, "صور الأقمار الصناعية", "Satellitenbilder", "Uydu Görüntüleri", "Satellite Imagery"),
                             t(lang, "إدارة الطبقات الفضائية الموجودة", "Vorhandenen Manager öffnen", "Mevcut yöneticiyi aç", "Open existing manager"),
@@ -522,17 +515,33 @@ private fun AchourSettingsRoot(
 
                     AchourSettingsSection.CAR_MARKER -> {
                         val mode = settings.applicationMode ?: ApplicationMode.CAR
-                        val activeCar = AchourCarModels.byId(AchourCarModels.getSelectedModelId(app))
+                        val activeCarLabel = AchourCarModels.getActiveVehicleLabel(app)
+                        val customCount = remember { AchourCarModels.listCustomModels(app).size }
                         var navIcon by remember { mutableStateOf(settings.NAVIGATION_ICON.getModeValue(mode) ?: LocationIcon.MOVEMENT_DEFAULT.name) }
                         var textScaleMap by remember { mutableFloatStateOf(settings.TEXT_SCALE.getModeValue(mode).coerceIn(0.75f, 1.5f)) }
                         var selectedColorHex by remember { mutableStateOf(settings.CUSTOM_ICON_COLOR.getModeValue(mode)) }
+                        var smoothMove by remember { mutableStateOf(settings.ANIMATE_MY_LOCATION.get()) }
 
                         HubRow(Icons.Default.DirectionsCar, colors.accent,
-                            t(lang, "مرآب السيارات ثلاثية الأبعاد (9 سيارات)", "3D-Fahrzeuggarage (9 Modelle)", "3D Araç Garajı (9 Model)", "3D Vehicle Garage (9 Models)"),
-                            "${activeCar.modelName} · ${t(lang, "معاينة واختيار الطلاء الحقيقي", "Vorschau & Lackfarbe", "Önizleme ve boya rengi", "Preview & paint color")}",
+                            t(lang,
+                                "مرآب السيارات ثلاثية الأبعاد (${AchourCarModels.ALL_MODELS.size} موديل${if (customCount > 0) " + $customCount" else ""})",
+                                "3D-Fahrzeuggarage (${AchourCarModels.ALL_MODELS.size} Modelle${if (customCount > 0) " + $customCount" else ""})",
+                                "3D Araç Garajı (${AchourCarModels.ALL_MODELS.size} Model${if (customCount > 0) " + $customCount" else ""})",
+                                "3D Vehicle Garage (${AchourCarModels.ALL_MODELS.size} Models${if (customCount > 0) " + $customCount" else ""})"),
+                            "$activeCarLabel · ${t(lang, "معاينة 3D واستيراد OBJ", "3D-Vorschau & OBJ-Import", "3D önizleme ve OBJ içe aktarma", "3D preview & OBJ import")}",
                             colors, textScale) { onOpenCarGarage() }
 
-                        SectionLabel(t(lang, "مؤشرات الملاحة الأصلية في OsmAnd", "OsmAnd-Navigationssymbole", "OsmAnd Navigasyon İşaretçileri", "OsmAnd Navigation Markers"), colors)
+                        SwitchRow(
+                            t(lang, "حركة ودوران سلس على الخريطة", "Flüssige Bewegung & Drehung", "Akıcı hareket ve dönüş", "Smooth movement & rotation"),
+                            null,
+                            smoothMove,
+                            colors
+                        ) {
+                            smoothMove = it
+                            settings.ANIMATE_MY_LOCATION.set(it)
+                        }
+
+                        SectionLabel(t(lang, "مؤشرات الملاحة", "Navigationssymbole", "Navigasyon İşaretçileri", "Navigation Markers"), colors)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -592,7 +601,7 @@ private fun AchourSettingsRoot(
                         }
 
                         SliderRow(
-                            title = t(lang, "حجم المؤشر (مرتبط بـ TEXT_SCALE في OsmAnd)", "Symbolgröße (OsmAnd TEXT_SCALE)", "İşaretçi Boyutu (TEXT_SCALE)", "Marker Size (OsmAnd TEXT_SCALE)"),
+                            title = t(lang, "حجم المؤشر ونصوص الخريطة", "Symbol- & Textgröße", "İşaretçi ve Yazı Boyutu", "Marker & Label Size"),
                             valueLabel = String.format(Locale.US, "%.2fx", textScaleMap),
                             value = textScaleMap,
                             range = 0.75f..1.5f,
@@ -606,10 +615,10 @@ private fun AchourSettingsRoot(
 
                         InfoNote(
                             t(lang,
-                                "في OsmAnd r5.5 لا يوجد إعداد مستقل لحجم مؤشر السيارة؛ بل يتحكم المحرك بحجم المؤشر ونصوص الخريطة معاً عبر TEXT_SCALE. ألوان السيارات ثلاثية الأبعاد تُحفظ من داخل مرآب السيارات.",
-                                "In OsmAnd r5.5 skaliert TEXT_SCALE Marker und Kartenbeschriftungen gemeinsam. Farben der 3D-Autos werden in der 3D-Garage geändert.",
-                                "OsmAnd r5.5 sürümünde işaretçi boyutu TEXT_SCALE ile kontrol edilir. 3D araç renkleri garaj ekranından ayarlanır.",
-                                "OsmAnd r5.5 scales the location marker and map labels together via TEXT_SCALE. 3D car paint colors are changed in the 3D Garage."),
+                                "يتحكم هذا الخيار بحجم مؤشر السيارة وتسميات الخريطة معاً. ألوان السيارات ثلاثية الأبعاد تُحفظ من داخل مرآب السيارات.",
+                                "Dieser Regler skaliert Fahrzeugsymbol und Kartenbeschriftungen gemeinsam. Farben der 3D-Autos werden in der 3D-Garage geändert.",
+                                "Bu ayar araç işaretçisi ve harita etiketlerini birlikte ölçekler. 3D araç renkleri garaj ekranından ayarlanır.",
+                                "This setting scales the vehicle marker and map labels together. 3D car paint colors are changed in the 3D Garage."),
                             colors
                         )
                     }
@@ -731,7 +740,7 @@ private fun AchourSettingsRoot(
                             AchourPreferences.setShowCurrentStreet(app, it)
                             onUiChanged()
                         }
-                        SwitchRow(t(lang, "تنبيهات المرور في OsmAnd", "Verkehrswarnungen", "Trafik uyarıları", "Traffic warnings"), null, showTrafficWarn, colors) {
+                        SwitchRow(t(lang, "تنبيهات المرور", "Verkehrswarnungen", "Trafik uyarıları", "Traffic warnings"), null, showTrafficWarn, colors) {
                             showTrafficWarn = it
                             settings.SHOW_TRAFFIC_WARNINGS.setModeValue(activeMode, it)
                         }
@@ -847,11 +856,6 @@ private fun AchourSettingsRoot(
                             if (clearedNotice) t(lang, "تم المسح بنجاح", "Gelöscht", "Temizlendi", "Cleared") else t(lang, "إزالة الوجهات الأخيرة فقط", "Nur letzte Suchen", "Sadece son aramalar", "Recent searches only"),
                             colors, textScale) { showClearHistoryConfirm = true }
 
-                        HubRow(Icons.Default.Tune, colors.accent,
-                            t(lang, "جميع إعدادات محرك OsmAnd", "Alle OsmAnd-Einstellungen", "Tüm OsmAnd Ayarları", "All OsmAnd Engine Settings"),
-                            t(lang, "الإعدادات المتقدمة للمحرك الأصلي", "Erweiterte Engine-Optionen", "Gelişmiş motor ayarları", "Advanced native settings"),
-                            colors, textScale) { onReturnMapAction(AchourSettingsActivity.ACTION_FULL_OSMAND_SETTINGS) }
-
                         if (showClearHistoryConfirm) {
                             AlertDialog(
                                 onDismissRequest = { showClearHistoryConfirm = false },
@@ -900,19 +904,51 @@ private fun AchourSettingsRoot(
                                 )
                                 Text("Achour Navigation", color = colors.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 Text(
-                                    t(lang, "مبني على محرك OsmAnd r5.5 الأصلي", "Basiert auf OsmAnd r5.5", "OsmAnd r5.5 motoru üzerine kurulu", "Powered by native OsmAnd r5.5"),
-                                    color = colors.accent,
-                                    fontSize = 12.sp,
+                                    t(lang,
+                                        "ملاحة دون إنترنت وخرائط محلية. جميع التفضيلات محفوظة على جهازك فقط — لا توجد حسابات أو تسجيل دخول أو تتبع خارجي.",
+                                        "Offline-Navigation mit lokalen Karten. Alle Einstellungen bleiben nur lokal auf dem Gerät — kein Konto, kein Login, kein Tracking.",
+                                        "Yerel haritalarla çevrimdışı navigasyon. Tüm ayarlar yalnızca cihazınızda saklanır — hesap veya izleme yoktur.",
+                                        "Offline navigation with local maps. All preferences stay strictly on your device — no accounts, no login, no external tracking."),
+                                    color = colors.muted,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                        }
+
+                        SectionLabel(
+                            t(lang, "التراخيص وحقوق النسب", "Lizenzen & Hinweise", "Lisanslar ve Atıflar", "Licenses & Credits"),
+                            colors
+                        )
+                        Surface(
+                            color = colors.card,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, colors.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    t(lang, "المحرك والخرائط مفتوحة المصدر", "Open-Source-Engine & Kartendaten", "Açık Kaynak Motor ve Harita Verisi", "Open-Source Engine & Map Data"),
+                                    color = colors.text,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
                                     t(lang,
-                                        "يعمل دون إنترنت مع خرائط OsmAnd المحلية. جميع التفضيلات محفوظة محلياً على جهازك فقط — لا توجد حسابات أو تسجيل دخول أو تتبع خارجي.",
-                                        "Funktioniert offline mit lokalen OsmAnd-Karten. Alle Einstellungen bleiben nur lokal auf dem Gerät — kein Konto, kein Login, kein Tracking.",
-                                        "Yerel OsmAnd haritalarıyla çevrimdışı çalışır. Tüm ayarlar yalnızca cihazınızda saklanır — hesap veya izleme yoktur.",
-                                        "Works offline with local OsmAnd maps. All preferences stay strictly on your device — no accounts, no login, no external tracking."),
+                                        "يستخدم Achour Navigation محرك الخرائط والتوجيه مفتوح المصدر OsmAnd (رخصة GNU GPLv3) وبيانات الخرائط من OpenStreetMap (رخصة ODbL — © OpenStreetMap contributors).",
+                                        "Achour Navigation nutzt die Open-Source-Karten- und Routing-Engine OsmAnd (GNU GPLv3) sowie Kartendaten von OpenStreetMap (ODbL — © OpenStreetMap contributors).",
+                                        "Achour Navigation, açık kaynaklı OsmAnd (GNU GPLv3) harita ve rota motorunu ve OpenStreetMap (ODbL — © OpenStreetMap contributors) harita verilerini kullanır.",
+                                        "Achour Navigation uses the open-source OsmAnd mapping and routing engine (GNU GPLv3) and map data from OpenStreetMap (ODbL — © OpenStreetMap contributors)."),
                                     color = colors.muted,
-                                    fontSize = 11.5.sp
+                                    fontSize = 11.sp
+                                )
+                                Text(
+                                    "GNU General Public License v3.0 (GPLv3)",
+                                    color = colors.accent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
                                 )
                             }
                         }

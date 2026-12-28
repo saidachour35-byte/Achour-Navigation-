@@ -33,7 +33,6 @@ import net.osmand.data.LatLon
 import net.osmand.data.PointDescription
 import net.osmand.plus.OsmandApplication
 import net.osmand.plus.activities.MapActivity
-import net.osmand.plus.myplaces.MyPlacesActivity
 import net.osmand.util.MapUtils
 import java.util.Locale
 
@@ -142,11 +141,9 @@ fun AchourSavedPlacesSheet(
     }
 
     fun showPlaceOnMap(fp: FavouritePoint) {
-        val latLon = LatLon(fp.latitude, fp.longitude)
-        val pd = PointDescription(PointDescription.POINT_TYPE_FAVORITE, fp.name)
         mapActivity.mapView.setLatLon(fp.latitude, fp.longitude)
         mapActivity.mapView.setIntZoom(16)
-        mapActivity.contextMenu.show(latLon, pd, fp)
+        mapActivity.mapView.refreshMap()
         onDismiss()
     }
 
@@ -220,54 +217,28 @@ fun AchourSavedPlacesSheet(
                     }
                 }
 
-                // Primary action row: save current map center + open full OsmAnd My Places
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                // Primary action row: save current map center directly inside Achour Navigation
+                Button(
+                    onClick = { creatingAtMapCenter = true },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = SavedBlue),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Button(
-                        onClick = { creatingAtMapCenter = true },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = SavedBlue),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.AddLocationAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = when (activeLang) {
-                                "ar" -> "حفظ موقع الخريطة"
-                                "de" -> "Kartenpunkt speichern"
-                                "tr" -> "Harita noktasını kaydet"
-                                else -> "Save Map Location"
-                            },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val intent = Intent(mapActivity, MyPlacesActivity::class.java).apply {
-                                putExtra(MyPlacesActivity.TAB_ID, MyPlacesActivity.FAV_TAB)
-                            }
-                            mapActivity.startActivity(intent)
-                            onDismiss()
+                    Icon(Icons.Default.AddLocationAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = when (activeLang) {
+                            "ar" -> "حفظ موقع الخريطة"
+                            "de" -> "Kartenpunkt speichern"
+                            "tr" -> "Harita noktasını kaydet"
+                            else -> "Save Map Location"
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, SavedBorder),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                    ) {
-                        Icon(Icons.Default.FolderOpen, contentDescription = null, tint = SavedSky, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "OsmAnd",
-                            color = SavedSky,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 // Local filter field (only shown when there are saved places)

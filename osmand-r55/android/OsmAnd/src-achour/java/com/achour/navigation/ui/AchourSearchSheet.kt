@@ -41,8 +41,6 @@ import net.osmand.data.PointDescription
 import net.osmand.plus.OsmAndTaskManager
 import net.osmand.plus.OsmandApplication
 import net.osmand.plus.activities.MapActivity
-import net.osmand.plus.download.DownloadActivity
-import net.osmand.plus.search.ShowQuickSearchMode
 import net.osmand.plus.settings.enums.HistorySource
 import net.osmand.search.core.ObjectType
 import net.osmand.search.core.SearchResult
@@ -381,11 +379,9 @@ fun AchourSearchSheet(
 
     fun showOnMap(entry: AchourSearchEntry) {
         recordHistory(entry)
-        val latLon = LatLon(entry.lat, entry.lon)
-        val pd = PointDescription(entry.pointType, entry.title)
         mapActivity.mapView.setLatLon(entry.lat, entry.lon)
         mapActivity.mapView.setIntZoom(entry.zoomHint)
-        mapActivity.contextMenu.show(latLon, pd, entry.favouritePoint)
+        mapActivity.mapView.refreshMap()
         onDismiss()
     }
 
@@ -522,13 +518,13 @@ fun AchourSearchSheet(
                     )
                     Text(
                         text = when (activeLang) {
-                            "ar" -> if (hasLocalMaps) "البحث دون إنترنت يعتمد على خرائط OsmAnd المثبتة؛ البحث الاحتياطي عبر الشبكة يحتاج إنترنت."
+                            "ar" -> if (hasLocalMaps) "البحث دون إنترنت يعتمد على الخرائط المحلية المثبتة؛ البحث الاحتياطي عبر الشبكة يحتاج إنترنت."
                                     else "لا توجد خرائط أوفلاين مثبتة بعد — البحث الاحتياطي يعتمد على الإنترنت وقد لا يكون مؤكداً."
-                            "de" -> if (hasLocalMaps) "Offline-Suche nutzt lokale OsmAnd-Karten; Online-Rückfall benötigt Internet."
+                            "de" -> if (hasLocalMaps) "Offline-Suche nutzt lokale Karten; Online-Rückfall benötigt Internet."
                                     else "Keine Offline-Karten installiert — Online-Suche benötigt Internet (bitte prüfen)."
-                            "tr" -> if (hasLocalMaps) "Çevrimdışı arama yüklü OsmAnd haritalarını kullanır; yedek arama internet ister."
+                            "tr" -> if (hasLocalMaps) "Çevrimdışı arama yüklü yerel haritaları kullanır; yedek arama internet ister."
                                     else "Çevrimdışı harita yüklü değil — yedek arama internet gerektirir."
-                            else -> if (hasLocalMaps) "Offline search uses installed OsmAnd maps; fallback search needs internet."
+                            else -> if (hasLocalMaps) "Offline search uses installed local maps; fallback search needs internet."
                                     else "No offline maps installed yet — fallback search requires internet."
                         },
                         color = SearchMuted,
@@ -712,10 +708,10 @@ fun AchourSearchSheet(
                                 ) {
                                     Text(
                                         text = when (activeLang) {
-                                            "ar" -> "اكتب اسم شارع أو مدينة أو رمزاً بريدياً للبحث الحقيقي في OsmAnd."
-                                            "de" -> "Straße, Stadt oder PLZ eingeben, um in OsmAnd zu suchen."
-                                            "tr" -> "OsmAnd'da aramak için cadde, şehir veya posta kodu yazın."
-                                            else -> "Type a street, city, or postal code to search OsmAnd."
+                                            "ar" -> "اكتب اسم شارع أو مدينة أو رمزاً بريدياً للبحث في Achour Navigation."
+                                            "de" -> "Straße, Stadt oder PLZ eingeben, um zu suchen."
+                                            "tr" -> "Aramak için cadde, şehir veya posta kodu yazın."
+                                            else -> "Type a street, city, or postal code to search."
                                         },
                                         color = SearchMuted,
                                         fontSize = 13.sp
@@ -724,15 +720,15 @@ fun AchourSearchSheet(
                             }
                         }
                     } else {
-                        // Section 2b: Live OsmAnd / Fallback Search Results
+                        // Section 2b: Live Search / Fallback Results
                         if (liveResults.isNotEmpty()) {
                             item {
                                 SectionHeader(
                                     title = when (activeLang) {
-                                        "ar" -> if (onlineFallbackUsed) "نتائج احتياطية عبر الإنترنت (تحتاج تأكيد)" else "نتائج OsmAnd"
-                                        "de" -> if (onlineFallbackUsed) "Online-Ergebnisse (bitte prüfen)" else "OsmAnd-Ergebnisse"
-                                        "tr" -> if (onlineFallbackUsed) "Çevrimiçi sonuçlar (doğrulayın)" else "OsmAnd Sonuçları"
-                                        else -> if (onlineFallbackUsed) "Online fallback results (verify)" else "OsmAnd Results"
+                                        "ar" -> if (onlineFallbackUsed) "نتائج احتياطية عبر الإنترنت (تحتاج تأكيد)" else "نتائج البحث"
+                                        "de" -> if (onlineFallbackUsed) "Online-Ergebnisse (bitte prüfen)" else "Suchergebnisse"
+                                        "tr" -> if (onlineFallbackUsed) "Çevrimiçi sonuçlar (doğrulayın)" else "Arama Sonuçları"
+                                        else -> if (onlineFallbackUsed) "Online fallback results (verify)" else "Search Results"
                                     },
                                     actionLabel = null,
                                     onAction = null
@@ -766,49 +762,24 @@ fun AchourSearchSheet(
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(
+                                    if (!hasLocalMaps) {
+                                        Button(
                                             onClick = {
-                                                val q = query.trim()
                                                 onDismiss()
-                                                mapActivity.fragmentsHelper.showQuickSearch(ShowQuickSearchMode.NEW, false, q, null)
+                                                mapActivity.startActivity(Intent(mapActivity, AchourOfflineMapsActivity::class.java))
                                             },
                                             shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, SearchBorder)
+                                            colors = ButtonDefaults.buttonColors(containerColor = SearchBlue)
                                         ) {
                                             Text(
                                                 when (activeLang) {
-                                                    "ar" -> "بحث OsmAnd الكامل"
-                                                    "de" -> "OsmAnd-Suche"
-                                                    "tr" -> "OsmAnd Arama"
-                                                    else -> "OsmAnd Search"
+                                                    "ar" -> "تنزيل الخرائط"
+                                                    "de" -> "Karten laden"
+                                                    "tr" -> "Harita indir"
+                                                    else -> "Download Maps"
                                                 },
-                                                color = SearchSky,
                                                 fontSize = 12.sp
                                             )
-                                        }
-                                        if (!hasLocalMaps) {
-                                            Button(
-                                                onClick = {
-                                                    onDismiss()
-                                                    val intent = Intent(mapActivity, DownloadActivity::class.java).apply {
-                                                        putExtra(DownloadActivity.TAB_TO_OPEN, DownloadActivity.DOWNLOAD_TAB)
-                                                    }
-                                                    mapActivity.startActivity(intent)
-                                                },
-                                                shape = RoundedCornerShape(10.dp),
-                                                colors = ButtonDefaults.buttonColors(containerColor = SearchBlue)
-                                            ) {
-                                                Text(
-                                                    when (activeLang) {
-                                                        "ar" -> "تنزيل الخرائط"
-                                                        "de" -> "Karten laden"
-                                                        "tr" -> "Harita indir"
-                                                        else -> "Download Maps"
-                                                    },
-                                                    fontSize = 12.sp
-                                                )
-                                            }
                                         }
                                     }
                                 }

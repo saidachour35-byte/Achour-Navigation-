@@ -236,10 +236,10 @@ private fun AchourOfflineMapsScreen(
                     isErrorStatus = true
                     statusMessage = error.ifBlank {
                         when (lang) {
-                            "ar" -> "فشل الاتصال بخادم خرائط OsmAnd."
-                            "de" -> "Verbindung zum OsmAnd-Kartenserver fehlgeschlagen."
-                            "tr" -> "OsmAnd harita sunucusuna bağlanılamadı."
-                            else -> "Failed to connect to OsmAnd map server."
+                            "ar" -> "فشل الاتصال بخادم الخرائط."
+                            "de" -> "Verbindung zum Kartenserver fehlgeschlagen."
+                            "tr" -> "Harita sunucusuna bağlanılamadı."
+                            else -> "Failed to connect to map server."
                         }
                     }
                 }
@@ -600,13 +600,13 @@ private fun AchourOfflineMapsScreen(
                     )
                 }
 
-                // Honest note about OsmAnd r5.5 stop vs pause/resume
+                // Honest note about stop vs pause/resume support
                 Text(
                     text = when (lang) {
-                        "ar" -> "القائمة رسمية من خوادم OsmAnd. يدعم المحرك إيقاف التنزيل وإعادة بدئه لاحقاً (لا يوجد إيقاف مؤقت منفصل)."
-                        "de" -> "Offizieller OsmAnd-Katalog. Stoppen und späteres erneutes Starten wird unterstützt."
-                        "tr" -> "Resmi OsmAnd kataloğu. Durdurma ve daha sonra yeniden başlatma desteklenir."
-                        else -> "Official OsmAnd catalog. Stopping and restarting a download later is supported."
+                        "ar" -> "كتالوج الخرائط الرسمي دون إنترنت. يدعم المحرك إيقاف التنزيل وإعادة بدئه لاحقاً (لا يوجد إيقاف مؤقت منفصل)."
+                        "de" -> "Offizieller Offline-Kartenkatalog. Stoppen und späteres erneutes Starten wird unterstützt."
+                        "tr" -> "Resmi çevrimdışı harita kataloğu. Durdurma ve daha sonra yeniden başlatma desteklenir."
+                        else -> "Official offline map catalog. Stopping and restarting a download later is supported."
                     },
                     color = colors.muted,
                     fontSize = 10.sp
@@ -620,10 +620,10 @@ private fun AchourOfflineMapsScreen(
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
                             text = when (lang) {
-                                "ar" -> "لا توجد خرائط مطابقة. اضغط تحديث لجلب قائمة OsmAnd الرسمية."
-                                "de" -> "Keine passenden Karten. Tippe auf Aktualisieren für den OsmAnd-Katalog."
+                                "ar" -> "لا توجد خرائط مطابقة. اضغط تحديث لجلب قائمة الخرائط الرسمية."
+                                "de" -> "Keine passenden Karten. Tippe auf Aktualisieren für den Kartenkatalog."
                                 "tr" -> "Eşleşen harita yok. Resmi listeyi almak için yenileyin."
-                                else -> "No matching maps. Tap Refresh to load the official OsmAnd catalog."
+                                else -> "No matching maps. Tap Refresh to load the official map catalog."
                             },
                             color = colors.muted,
                             fontSize = 12.sp
@@ -854,10 +854,10 @@ private fun AchourOfflineMapsScreen(
                             catalogTick += 1
                             isErrorStatus = false
                             statusMessage = when (lang) {
-                                "ar" -> "تم حذف الخريطة وتحديث فهرس OsmAnd."
+                                "ar" -> "تم حذف الخريطة وتحديث الفهرس المحلي."
                                 "de" -> "Karte gelöscht und Index aktualisiert."
                                 "tr" -> "Harita silindi ve dizin güncellendi."
-                                else -> "Map deleted and OsmAnd index refreshed."
+                                else -> "Map deleted and local index refreshed."
                             }
                         } else {
                             isErrorStatus = true

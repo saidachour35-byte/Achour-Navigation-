@@ -31,12 +31,40 @@
             android:value=""
             tools:replace="android:resource" />
 
-        <!-- Launch directly into OsmAnd's real MapActivity with a single Achour splash theme.
-             No intermediate language picker activity or duplicate splash transition. -->
+        <!-- Primary standalone Achour Navigation launcher activity.
+             Extends MapActivity purely as the headless map/GPS/routing engine host while
+             owning the entire Achour Compose UI shell and locking out OsmAnd UI chrome. -->
+        <activity
+            android:name="com.achour.navigation.ui.AchourMainActivity"
+            android:configChanges="uiMode|orientation|screenSize|keyboardHidden"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:launchMode="singleTask"
+            android:screenOrientation="unspecified"
+            android:theme="@style/AchourLaunchTheme"
+            android:windowSoftInputMode="adjustResize">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
+                <category android:name="android.intent.category.APP_MAPS" />
+            </intent-filter>
+        </activity>
+
+        <!-- Remove LAUNCHER entry from upstream MapActivity; keep class non-exported for any
+             internal references (AchourMapHudController redirects immediately to AchourMainActivity). -->
         <activity
             android:name="net.osmand.plus.activities.MapActivity"
             android:theme="@style/AchourLaunchTheme"
-            tools:replace="android:theme" />
+            tools:replace="android:theme">
+            <intent-filter tools:node="remove">
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
+                <category android:name="android.intent.category.APP_MAPS" />
+            </intent-filter>
+        </activity>
 
         <!-- Kept available for explicit in-app opening only; never launched at startup. -->
         <activity

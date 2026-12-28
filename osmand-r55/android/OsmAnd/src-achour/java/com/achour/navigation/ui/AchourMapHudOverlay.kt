@@ -1,14 +1,8 @@
 package com.achour.navigation.ui
 
-import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.os.Build
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,10 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -38,22 +30,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.os.LocaleListCompat
-import com.achour.navigation.AchourBootstrap
 import com.achour.navigation.AchourSatelliteManager
 import com.achour.navigation.AchourSatelliteSource
 import com.achour.navigation.AchourVoiceHelper
-import com.achour.navigation.cars.AchourCarModels
 import com.achour.navigation.voice.AchourVoiceCommandController
-import com.achour.navigation.voice.AchourVoicePackManager
 import net.osmand.plus.OsmandApplication
 import net.osmand.plus.R
 import net.osmand.plus.activities.MapActivity
-import net.osmand.plus.dashboard.DashboardType
-import net.osmand.plus.helpers.SupportedLocale
-import net.osmand.plus.settings.fragments.BaseSettingsFragment
-import net.osmand.plus.settings.fragments.SettingsScreenType
-import java.util.Locale
 
 private val AchourDeepNavy = Color(0xEE061B44)
 private val AchourSurface = Color(0xF00B1220)
@@ -66,10 +49,10 @@ private val AchourText = Color(0xFFF8FAFC)
 private val AchourMuted = Color(0xFF94A3B8)
 
 /**
- * Unified native Jetpack Compose Phase-1 main interface layered directly over OsmAnd's real
- * MapActivity. Provides a Google Maps-style layout with Achour Navigation branding (no account
- * or login system), responsive phone + landscape car head unit sizing, RTL support, and real
- * OsmAnd search, voice, layers, compass, GPS recenter, saved places, offline maps, and settings.
+ * Unified native Jetpack Compose main interface owned by AchourMainActivity over the internal
+ * map rendering engine. Provides Achour Navigation branding (no account or login system),
+ * responsive phone + landscape car head unit sizing, RTL support, and integrated search, voice,
+ * layers, compass, GPS recenter, saved places, offline maps, and settings.
  */
 @Composable
 fun AchourMapHudOverlay(
@@ -86,7 +69,6 @@ fun AchourMapHudOverlay(
         mutableStateOf(AchourSatelliteManager.getSelectedSourceId(app))
     }
     var showLayersMenu by remember { mutableStateOf(false) }
-    var showSettingsSheet by remember { mutableStateOf(false) }
     var showSearchSheet by remember { mutableStateOf(false) }
     var showSavedPlacesSheet by remember { mutableStateOf(false) }
     val uiColors = AchourPreferences.resolveColors(app, isSystemInDarkTheme())
@@ -105,13 +87,8 @@ fun AchourMapHudOverlay(
     }
     val layoutDir = if (activeLang == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr
 
-    val activeCarSpec = remember(refreshTick) {
-        AchourCarModels.byId(AchourCarModels.getSelectedModelId(app))
-    }
-
     fun closePopups() {
         showLayersMenu = false
-        showSettingsSheet = false
         showSearchSheet = false
         showSavedPlacesSheet = false
     }
@@ -138,50 +115,17 @@ fun AchourMapHudOverlay(
         mapActivity.startActivity(Intent(mapActivity, AchourOfflineMapsActivity::class.java))
     }
 
-    fun openOsmAndLayers() {
+    fun openMapAppearanceSettings() {
         closePopups()
-        mapActivity.dashboard.setDashboardVisibility(true, DashboardType.CONFIGURE_MAP)
-    }
-
-    fun openFullOsmAndSettings() {
-        closePopups()
-        BaseSettingsFragment.showInstance(mapActivity, SettingsScreenType.MAIN_SETTINGS)
-    }
-
-    val settingsLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            when (result.data?.getStringExtra(AchourSettingsActivity.EXTRA_MAP_ACTION)) {
-                AchourSettingsActivity.ACTION_CONFIGURE_MAP -> openOsmAndLayers()
-                AchourSettingsActivity.ACTION_FULL_OSMAND_SETTINGS -> openFullOsmAndSettings()
-            }
+        val intent = Intent(mapActivity, AchourSettingsActivity::class.java).apply {
+            putExtra(AchourSettingsActivity.EXTRA_INITIAL_SECTION, AchourSettingsSection.MAP_APPEARANCE.name)
         }
+        mapActivity.startActivity(intent)
     }
 
     fun openAchourSettings() {
         closePopups()
-        settingsLauncher.launch(Intent(mapActivity, AchourSettingsActivity::class.java))
-    }
-
-    fun switchLanguageAndReload(localeCode: String) {
-        closePopups()
-        val prefs = app.getSharedPreferences(AchourBootstrap.ONBOARDING_PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit()
-            .putBoolean(AchourBootstrap.KEY_LANGUAGE_SELECTED, true)
-            .putString("selected_locale", localeCode)
-            .apply()
-        app.settings.PREFERRED_LOCALE.set(localeCode)
-        val parsed = SupportedLocale.parseLocale(localeCode)
-        if (parsed != null) {
-            Locale.setDefault(parsed)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                AppCompatDelegate.setApplicationLocales(LocaleListCompat.create(parsed))
-            }
-        }
-        runCatching { app.localeHelper.checkPreferredLocale() }
-        runCatching { AchourVoicePackManager.applySavedProviderForLang(app, mapActivity, localeCode) }
-        mapActivity.recreate()
+        mapActivity.startActivity(Intent(mapActivity, AchourSettingsActivity::class.java))
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
@@ -190,8 +134,8 @@ fun AchourMapHudOverlay(
                 .fillMaxSize()
                 .systemBarsPadding()
         ) {
-            // Optional dim backdrop only when layers popup or settings sheet is open
-            if (showLayersMenu || showSettingsSheet) {
+            // Optional dim backdrop only when layers popup is open
+            if (showLayersMenu) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -358,7 +302,6 @@ fun AchourMapHudOverlay(
                     containerColor = if (showLayersMenu) AchourBlue else AchourSurface,
                     sizeDp = if (isLandscapeCompact) 42 else 46,
                     onClick = {
-                        showSettingsSheet = false
                         showLayersMenu = !showLayersMenu
                     }
                 )
@@ -537,7 +480,7 @@ fun AchourMapHudOverlay(
                         }
 
                         TextButton(
-                            onClick = { openOsmAndLayers() },
+                            onClick = { openMapAppearanceSettings() },
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {
@@ -545,10 +488,10 @@ fun AchourMapHudOverlay(
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = when (activeLang) {
-                                    "ar" -> "إعدادات طبقات OsmAnd"
-                                    "de" -> "Karte konfigurieren"
-                                    "tr" -> "Haritayı Yapılandır"
-                                    else -> "Configure Map"
+                                    "ar" -> "إعدادات مظهر الخريطة"
+                                    "de" -> "Kartendarstellung"
+                                    "tr" -> "Harita Görünümü"
+                                    else -> "Map Appearance"
                                 },
                                 color = AchourGreen,
                                 fontSize = 12.sp,
@@ -559,177 +502,7 @@ fun AchourMapHudOverlay(
                 }
             }
 
-            // 3. ACHOUR SETTINGS SHEET (Local-only preferences, NO accounts / login!)
-            if (showSettingsSheet) {
-                Surface(
-                    color = AchourSurface,
-                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 18.dp, bottomEnd = 18.dp),
-                    border = BorderStroke(1.dp, AchourBorder),
-                    shadowElevation = 18.dp,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(
-                            start = 12.dp,
-                            end = 12.dp,
-                            bottom = if (isLandscapeCompact) 58.dp else 72.dp
-                        )
-                        .widthIn(max = 520.dp)
-                        .fillMaxWidth()
-                        .heightIn(max = if (isLandscapeCompact) 260.dp else 440.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_achour_brand_logo),
-                                    contentDescription = "Achour Navigation",
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                )
-                                Text(
-                                    text = when (activeLang) {
-                                        "ar" -> "إعدادات Achour Navigation"
-                                        "de" -> "Achour-Einstellungen"
-                                        "tr" -> "Achour Ayarları"
-                                        else -> "Achour Settings"
-                                    },
-                                    color = AchourText,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            IconButton(
-                                onClick = { showSettingsSheet = false },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(Icons.Default.Close, contentDescription = null, tint = AchourMuted)
-                            }
-                        }
-
-                        // Language section (saved locally on device; German default; optional English)
-                        Text(
-                            text = when (activeLang) {
-                                "ar" -> "اللغة (محفوظة على الجهاز)"
-                                "de" -> "Sprache (lokal gespeichert)"
-                                "tr" -> "Dil (cihazda kayıtlı)"
-                                else -> "Language (saved on device)"
-                            },
-                            color = AchourMuted,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(
-                                "de" to "DE",
-                                "ar" to "العربية",
-                                "tr" to "TR",
-                                "en" to "EN"
-                            ).forEach { (code, label) ->
-                                val selected = activeLang == code
-                                Surface(
-                                    onClick = { if (!selected) switchLanguageAndReload(code) },
-                                    color = if (selected) AchourBlue else AchourCard,
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, if (selected) AchourSky else AchourBorder),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(40.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = label,
-                                            color = AchourText,
-                                            fontSize = 12.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = AchourBorder)
-
-                        // Existing real Achour feature shortcuts
-                        SettingsActionRow(
-                            icon = Icons.Default.RecordVoiceOver,
-                            iconTint = AchourGreen,
-                            title = when (activeLang) {
-                                "ar" -> "أصوات التوجيه الصوتي"
-                                "de" -> "Navigationsstimmen"
-                                "tr" -> "Navigasyon Sesleri"
-                                else -> "Navigation Voices"
-                            },
-                            onClick = {
-                                closePopups()
-                                val intent = Intent(mapActivity, AchourVoiceSettingsActivity::class.java)
-                                intent.putExtra("lang", activeLang)
-                                mapActivity.startActivity(intent)
-                            }
-                        )
-
-                        SettingsActionRow(
-                            icon = Icons.Default.DirectionsCar,
-                            iconTint = AchourSky,
-                            title = when (activeLang) {
-                                "ar" -> "مرآب السيارات ثلاثية الأبعاد (${activeCarSpec.modelName})"
-                                "de" -> "3D-Fahrzeuggarage (${activeCarSpec.modelName})"
-                                "tr" -> "3D Araç Garajı (${activeCarSpec.modelName})"
-                                else -> "3D Vehicle Garage (${activeCarSpec.modelName})"
-                            },
-                            onClick = {
-                                closePopups()
-                                mapActivity.startActivity(Intent(mapActivity, AchourCarGarageActivity::class.java))
-                            }
-                        )
-
-                        SettingsActionRow(
-                            icon = Icons.Default.SatelliteAlt,
-                            iconTint = AchourSky,
-                            title = when (activeLang) {
-                                "ar" -> "صور الأقمار الصناعية دون إنترنت"
-                                "de" -> "Satellitenbilder verwalten"
-                                "tr" -> "Uydu Görüntüleri Yöneticisi"
-                                else -> "Offline Satellite Manager"
-                            },
-                            onClick = {
-                                closePopups()
-                                mapActivity.startActivity(Intent(mapActivity, AchourSatelliteManagerActivity::class.java))
-                            }
-                        )
-
-                        SettingsActionRow(
-                            icon = Icons.Default.Tune,
-                            iconTint = AchourText,
-                            title = when (activeLang) {
-                                "ar" -> "جميع إعدادات محرك OsmAnd"
-                                "de" -> "Alle OsmAnd-Einstellungen"
-                                "tr" -> "Tüm OsmAnd Ayarları"
-                                else -> "All OsmAnd Settings"
-                            },
-                            onClick = { openFullOsmAndSettings() }
-                        )
-                    }
-                }
-            }
-
-            // 4. BOTTOM NAVIGATION BAR: 4 real sections (Map / Saved / Offline Maps / Settings)
+            // 3. BOTTOM NAVIGATION BAR: 4 real sections (Map / Saved / Offline Maps / Settings)
             if (!isRoutingActive) Surface(
                 color = uiColors.surface,
                 shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
@@ -755,7 +528,7 @@ fun AchourMapHudOverlay(
                             "tr" -> "Harita"
                             else -> "Map"
                         },
-                        selected = !showSettingsSheet && !showSavedPlacesSheet && !showSearchSheet,
+                        selected = !showSavedPlacesSheet && !showSearchSheet,
                         compact = isLandscapeCompact,
                         modifier = Modifier.weight(1f),
                         onClick = { closePopups() }
@@ -797,7 +570,7 @@ fun AchourMapHudOverlay(
                             "tr" -> "Ayarlar"
                             else -> "Settings"
                         },
-                        selected = showSettingsSheet,
+                        selected = false,
                         compact = isLandscapeCompact,
                         modifier = Modifier.weight(1f),
                         onClick = { openAchourSettings() }
@@ -938,44 +711,6 @@ private fun LayerOptionRow(
             if (active) {
                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
             }
-        }
-    }
-}
-
-@Composable
-private fun SettingsActionRow(
-    icon: ImageVector,
-    iconTint: Color,
-    title: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        color = AchourCard,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, AchourBorder),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
-            Text(
-                text = title,
-                color = AchourText,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = AchourMuted, modifier = Modifier.size(18.dp))
         }
     }
 }

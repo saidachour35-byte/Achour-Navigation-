@@ -6,9 +6,11 @@ import androidx.annotation.NonNull;
 import com.achour.navigation.cars.AchourCarModels;
 import com.achour.navigation.safety.GermanStVOCompliance;
 import com.achour.navigation.ui.AchourMapHudController;
+import java.util.Arrays;
 import java.util.Locale;
 import net.osmand.PlatformUtil;
 import net.osmand.SecondSplashScreenFragment;
+import net.osmand.aidlapi.OsmAndCustomizationConstants;
 import net.osmand.plus.OsmandApplication;
 import net.osmand.plus.settings.backend.ApplicationMode;
 import net.osmand.plus.settings.backend.OsmandSettings;
@@ -42,10 +44,28 @@ public final class AchourBootstrap {
 		}
 		initialized = true;
 		try {
-			// Eliminate OsmAnd's secondary Java splash fragment and welcome wizard so the app
-			// transitions directly from the single Achour launch splash to the live map.
+			// Eliminate OsmAnd's secondary splash, welcome wizard, drawer, What's New dialog,
+			// and native HUD buttons via OsmAnd's official AppCustomization API.
 			SecondSplashScreenFragment.SHOW = false;
 			app.getSettings().SHOW_OSMAND_WELCOME_SCREEN.set(false);
+			try {
+				app.getAppCustomization().setFeaturesDisabledIds(Arrays.asList(
+						OsmAndCustomizationConstants.FRAGMENT_WHATS_NEW_ID,
+						OsmAndCustomizationConstants.FRAGMENT_DRAWER_ID,
+						OsmAndCustomizationConstants.LAYERS_HUD_ID,
+						OsmAndCustomizationConstants.COMPASS_HUD_ID,
+						OsmAndCustomizationConstants.QUICK_SEARCH_HUD_ID,
+						OsmAndCustomizationConstants.BACK_TO_LOC_HUD_ID,
+						OsmAndCustomizationConstants.MAP_3D_HUD_ID,
+						OsmAndCustomizationConstants.MENU_HUD_ID,
+						OsmAndCustomizationConstants.ROUTE_PLANNING_HUD_ID,
+						OsmAndCustomizationConstants.ZOOM_IN_HUD_ID,
+						OsmAndCustomizationConstants.ZOOM_OUT_HUD_ID,
+						OsmAndCustomizationConstants.QUICK_ACTION_HUD_ID
+				));
+			} catch (Throwable ct) {
+				LOG.warn("Failed applying OsmAnd UI feature suppression", ct);
+			}
 
 			applyOneTimeRealismDefaults(app);
 			applyDefaultGermanLocaleIfUnset(app);

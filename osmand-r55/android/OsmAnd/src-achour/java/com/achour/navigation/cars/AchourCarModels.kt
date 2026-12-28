@@ -2,17 +2,23 @@ package com.achour.navigation.cars
 
 import android.content.Context
 import android.graphics.Color
+import android.net.Uri
 import net.osmand.IndexConstants
 import net.osmand.PlatformUtil
 import net.osmand.plus.OsmandApplication
+import net.osmand.plus.helpers.Model3dHelper
 import net.osmand.plus.settings.backend.ApplicationMode
 import java.io.File
 import java.util.Locale
 
 enum class CarBrand(val displayName: String) {
     CHEVROLET("Chevrolet"),
+    FORD("Ford"),
+    HYUNDAI("Hyundai"),
+    VOLKSWAGEN("Volkswagen"),
+    MERCEDES("Mercedes-Benz"),
     BMW("BMW"),
-    FORD("Ford")
+    AUDI("Audi")
 }
 
 enum class BodyClass(
@@ -35,11 +41,15 @@ data class AchourCarSpec(
     val bodyClass: BodyClass,
     val dimensionsLabel: String,
     val grilleStyle: String,
-    val lengthRatio: Float,
-    val widthRatio: Float,
-    val roofRatio: Float,
-    val hasRoofRails: Boolean,
-    val isHatchOrSuv: Boolean
+    val hasRoofRails: Boolean
+)
+
+data class AchourCustomCarModel(
+    val dirName: String,
+    val displayName: String,
+    val modelKey: String,
+    val hasMtl: Boolean,
+    val sizeBytes: Long
 )
 
 data class AchourPaintColor(
@@ -54,6 +64,12 @@ data class AchourPaintColor(
     val b: Float
 )
 
+data class AchourImportResult(
+    val success: Boolean,
+    val model: AchourCustomCarModel? = null,
+    val errorCode: String? = null
+)
+
 object AchourCarModels {
     private val LOG = PlatformUtil.getLog(AchourCarModels::class.java)
 
@@ -61,130 +77,35 @@ object AchourCarModels {
     private const val KEY_MODEL_ID = "selected_car_model"
     private const val KEY_COLOR_ID = "selected_car_color"
     private const val KEY_ASSETS_VERSION = "bundled_models_version"
-    private const val ASSETS_VERSION = 1
+    private const val KEY_CUSTOM_PREFIX = "custom:"
+    // Bumped to v2 for upgraded 14-model sculpted smooth-normal OBJ catalog (no unused PNGs).
+    private const val ASSETS_VERSION = 2
 
     val ALL_MODELS: List<AchourCarSpec> = listOf(
         // Chevrolet
-        AchourCarSpec(
-            id = "achour_chev_spark",
-            brand = CarBrand.CHEVROLET,
-            modelName = "Chevrolet Spark",
-            bodyClass = BodyClass.COMPACT_HATCH,
-            dimensionsLabel = "3.64m · Urban Compact",
-            grilleStyle = "Split Dual-Port",
-            lengthRatio = 0.78f,
-            widthRatio = 0.80f,
-            roofRatio = 0.56f,
-            hasRoofRails = false,
-            isHatchOrSuv = true
-        ),
-        AchourCarSpec(
-            id = "achour_chev_cruze",
-            brand = CarBrand.CHEVROLET,
-            modelName = "Chevrolet Cruze",
-            bodyClass = BodyClass.SEDAN,
-            dimensionsLabel = "4.66m · Fastback Sedan",
-            grilleStyle = "Split Dual-Port + Bowtie",
-            lengthRatio = 0.92f,
-            widthRatio = 0.86f,
-            roofRatio = 0.45f,
-            hasRoofRails = false,
-            isHatchOrSuv = false
-        ),
-        AchourCarSpec(
-            id = "achour_chev_captiva",
-            brand = CarBrand.CHEVROLET,
-            modelName = "Chevrolet Captiva",
-            bodyClass = BodyClass.SUV,
-            dimensionsLabel = "4.71m · 7-Seat SUV",
-            grilleStyle = "Wide Dual-Port + Chrome Bars",
-            lengthRatio = 0.94f,
-            widthRatio = 0.95f,
-            roofRatio = 0.62f,
-            hasRoofRails = true,
-            isHatchOrSuv = true
-        ),
-        // BMW
-        AchourCarSpec(
-            id = "achour_bmw_3",
-            brand = CarBrand.BMW,
-            modelName = "BMW 3er (Series 3)",
-            bodyClass = BodyClass.SEDAN,
-            dimensionsLabel = "4.71m · Sport Sedan",
-            grilleStyle = "Twin-Kidney Active Grille",
-            lengthRatio = 0.92f,
-            widthRatio = 0.88f,
-            roofRatio = 0.44f,
-            hasRoofRails = false,
-            isHatchOrSuv = false
-        ),
-        AchourCarSpec(
-            id = "achour_bmw_5",
-            brand = CarBrand.BMW,
-            modelName = "BMW 5er (Series 5)",
-            bodyClass = BodyClass.FASTBACK,
-            dimensionsLabel = "4.96m · Executive Sedan",
-            grilleStyle = "Wide Chrome Twin-Kidney",
-            lengthRatio = 0.98f,
-            widthRatio = 0.92f,
-            roofRatio = 0.46f,
-            hasRoofRails = false,
-            isHatchOrSuv = false
-        ),
-        AchourCarSpec(
-            id = "achour_bmw_x5",
-            brand = CarBrand.BMW,
-            modelName = "BMW X5",
-            bodyClass = BodyClass.SUV,
-            dimensionsLabel = "4.93m · SAV Luxury SUV",
-            grilleStyle = "Sculpted Twin-Kidney",
-            lengthRatio = 0.97f,
-            widthRatio = 0.98f,
-            roofRatio = 0.63f,
-            hasRoofRails = true,
-            isHatchOrSuv = true
-        ),
+        AchourCarSpec("achour_chev_spark", CarBrand.CHEVROLET, "Chevrolet Spark", BodyClass.COMPACT_HATCH, "3.64m · Urban Compact", "Split Dual-Port + Bowtie", false),
+        AchourCarSpec("achour_chev_cruze", CarBrand.CHEVROLET, "Chevrolet Cruze", BodyClass.SEDAN, "4.66m · Fastback Sedan", "Split Dual-Port + Bowtie", false),
+        AchourCarSpec("achour_chev_captiva", CarBrand.CHEVROLET, "Chevrolet Captiva", BodyClass.SUV, "4.71m · 7-Seat SUV", "Wide Dual-Port + Chrome Bars", true),
         // Ford
-        AchourCarSpec(
-            id = "achour_ford_focus",
-            brand = CarBrand.FORD,
-            modelName = "Ford Focus",
-            bodyClass = BodyClass.COMPACT_HATCH,
-            dimensionsLabel = "4.38m · 5-Door Hatch",
-            grilleStyle = "Hexagonal Trapezoidal",
-            lengthRatio = 0.86f,
-            widthRatio = 0.86f,
-            roofRatio = 0.54f,
-            hasRoofRails = false,
-            isHatchOrSuv = true
-        ),
-        AchourCarSpec(
-            id = "achour_ford_smax",
-            brand = CarBrand.FORD,
-            modelName = "Ford S-MAX",
-            bodyClass = BodyClass.MPV,
-            dimensionsLabel = "4.80m · Sport Activity MPV",
-            grilleStyle = "Hexagonal + Swept Hood",
-            lengthRatio = 0.95f,
-            widthRatio = 0.94f,
-            roofRatio = 0.66f,
-            hasRoofRails = true,
-            isHatchOrSuv = true
-        ),
-        AchourCarSpec(
-            id = "achour_ford_mondeo",
-            brand = CarBrand.FORD,
-            modelName = "Ford Mondeo",
-            bodyClass = BodyClass.FASTBACK,
-            dimensionsLabel = "4.87m · Touring Fastback",
-            grilleStyle = "Kinetic Hexagonal Grille",
-            lengthRatio = 0.96f,
-            widthRatio = 0.90f,
-            roofRatio = 0.46f,
-            hasRoofRails = false,
-            isHatchOrSuv = false
-        )
+        AchourCarSpec("achour_ford_galaxy", CarBrand.FORD, "Ford Galaxy", BodyClass.MPV, "4.85m · Full-Size 7-Seat MPV", "Trapezoidal Chrome Grille", true),
+        AchourCarSpec("achour_ford_smax", CarBrand.FORD, "Ford S-MAX", BodyClass.MPV, "4.80m · Sport Activity MPV", "Hexagonal + Swept Hood", true),
+        AchourCarSpec("achour_ford_focus", CarBrand.FORD, "Ford Focus", BodyClass.COMPACT_HATCH, "4.38m · 5-Door Hatch", "Hexagonal Trapezoidal", false),
+        AchourCarSpec("achour_ford_mondeo", CarBrand.FORD, "Ford Mondeo", BodyClass.FASTBACK, "4.87m · Touring Fastback", "Kinetic Hexagonal Grille", false),
+        // Hyundai
+        AchourCarSpec("achour_hyundai_tucson", CarBrand.HYUNDAI, "Hyundai Tucson", BodyClass.SUV, "4.50m · Sculpted SUV", "Parametric Grille + Wing DRLs", true),
+        // Volkswagen
+        AchourCarSpec("achour_vw_golf", CarBrand.VOLKSWAGEN, "Volkswagen Golf", BodyClass.COMPACT_HATCH, "4.28m · Classic Hatchback", "Slim Chrome Grille Bar", false),
+        // Mercedes-Benz
+        AchourCarSpec("achour_mercedes_c", CarBrand.MERCEDES, "Mercedes-Benz C-Class", BodyClass.SEDAN, "4.75m · Executive Sedan", "Single-Louvre Chrome Grille", false),
+        // BMW
+        AchourCarSpec("achour_bmw_3", CarBrand.BMW, "BMW 3er (Series 3)", BodyClass.SEDAN, "4.71m · Sport Sedan", "Twin-Kidney Active Grille", false),
+        AchourCarSpec("achour_bmw_5", CarBrand.BMW, "BMW 5er (Series 5)", BodyClass.FASTBACK, "4.96m · Executive Sedan", "Wide Chrome Twin-Kidney", false),
+        AchourCarSpec("achour_bmw_x5", CarBrand.BMW, "BMW X5", BodyClass.SUV, "4.93m · SAV Luxury SUV", "Sculpted Twin-Kidney", true),
+        // Audi
+        AchourCarSpec("achour_audi_a4", CarBrand.AUDI, "Audi A4", BodyClass.SEDAN, "4.76m · Sport Sedan", "Singleframe Hexagonal Grille", false)
     )
+
+    private val BUNDLED_IDS: Set<String> = ALL_MODELS.mapTo(HashSet()) { it.id }
 
     val PAINT_COLORS: List<AchourPaintColor> = listOf(
         AchourPaintColor("achour_blue", "Achour Blue", "Achour Blau", "أزرق عاشور", "Achour Mavi", Color.rgb(3, 132, 199), 0.01f, 0.52f, 0.78f),
@@ -197,8 +118,9 @@ object AchourCarModels {
 
     @JvmStatic
     fun getSelectedModelId(context: Context): String {
+        val defaultId = ALL_MODELS.firstOrNull { it.id == "achour_bmw_3" }?.id ?: ALL_MODELS[0].id
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_MODEL_ID, ALL_MODELS[3].id) ?: ALL_MODELS[3].id // Default BMW 3er
+            .getString(KEY_MODEL_ID, defaultId) ?: defaultId
     }
 
     @JvmStatic
@@ -208,8 +130,25 @@ object AchourCarModels {
     }
 
     @JvmStatic
+    fun isCustomSelection(modelId: String?): Boolean {
+        return modelId != null && modelId.startsWith(KEY_CUSTOM_PREFIX)
+    }
+
+    @JvmStatic
+    fun getActiveVehicleLabel(context: Context): String {
+        val raw = getSelectedModelId(context)
+        return if (isCustomSelection(raw)) {
+            formatCustomName(raw.removePrefix(KEY_CUSTOM_PREFIX))
+        } else {
+            byId(raw).modelName
+        }
+    }
+
+    @JvmStatic
     fun byId(modelId: String?): AchourCarSpec {
-        return ALL_MODELS.firstOrNull { it.id == modelId } ?: ALL_MODELS[3]
+        return ALL_MODELS.firstOrNull { it.id == modelId }
+            ?: ALL_MODELS.firstOrNull { it.id == "achour_bmw_3" }
+            ?: ALL_MODELS[0]
     }
 
     @JvmStatic
@@ -217,62 +156,72 @@ object AchourCarModels {
         return PAINT_COLORS.firstOrNull { it.id == colorId } ?: PAINT_COLORS[0]
     }
 
+    /**
+     * On-demand lazy installer: copies ONLY the active selected vehicle `.obj` + `.mtl`
+     * at startup (fixing the previous bug that tried to copy nonexistent `.png` files and
+     * avoiding eager copying of every model into user storage).
+     */
     @JvmStatic
     fun installBundledModels(app: OsmandApplication) {
         try {
-            val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val installedVersion = prefs.getInt(KEY_ASSETS_VERSION, 0)
-            val modelsRoot = app.getAppPath(IndexConstants.MODEL_3D_DIR) ?: return
-            if (!modelsRoot.exists() && !modelsRoot.mkdirs()) {
-                return
+            val currentModelId = getSelectedModelId(app)
+            if (!isCustomSelection(currentModelId)) {
+                ensureModelInstalled(app, currentModelId)
+                val modelsRoot = app.getAppPath(IndexConstants.MODEL_3D_DIR)
+                if (modelsRoot != null) {
+                    writePaintColorToMtl(modelsRoot, currentModelId, colorById(getSelectedColorId(app)))
+                }
             }
+        } catch (t: Throwable) {
+            LOG.warn("Failed syncing active Achour 3D vehicle model", t)
+        }
+    }
 
-            val assetManager = app.assets
-            var allPresent = true
-            for (spec in ALL_MODELS) {
-                val targetDir = File(modelsRoot, spec.id)
-                val objFile = File(targetDir, "${spec.id}.obj")
-                val mtlFile = File(targetDir, "${spec.id}.mtl")
-                val pngFile = File(targetDir, "${spec.id}.png")
-                val needsCopy = installedVersion < ASSETS_VERSION ||
-                    !objFile.exists() || !mtlFile.exists() || !pngFile.exists()
-                if (!needsCopy) {
-                    continue
-                }
-                if (!targetDir.exists() && !targetDir.mkdirs()) {
-                    allPresent = false
-                    continue
-                }
-                for (ext in listOf(".obj", ".mtl", ".png")) {
-                    val assetPath = "achour_models/${spec.id}/${spec.id}$ext"
-                    val outFile = File(targetDir, "${spec.id}$ext")
-                    assetManager.open(assetPath).use { input ->
-                        outFile.outputStream().use { output ->
-                            input.copyTo(output)
-                        }
+    @JvmStatic
+    fun ensureModelInstalled(app: OsmandApplication, modelId: String): Boolean {
+        if (!BUNDLED_IDS.contains(modelId)) return false
+        return try {
+            val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val installedVersion = prefs.getInt("$KEY_ASSETS_VERSION:$modelId", 0)
+            val modelsRoot = app.getAppPath(IndexConstants.MODEL_3D_DIR) ?: return false
+            if (!modelsRoot.exists() && !modelsRoot.mkdirs()) return false
+
+            val targetDir = File(modelsRoot, modelId)
+            val objFile = File(targetDir, "$modelId.obj")
+            val mtlFile = File(targetDir, "$modelId.mtl")
+            val needsCopy = installedVersion < ASSETS_VERSION ||
+                !objFile.exists() || objFile.length() == 0L ||
+                !mtlFile.exists() || mtlFile.length() == 0L
+
+            if (!needsCopy) return true
+            if (!targetDir.exists() && !targetDir.mkdirs()) return false
+
+            for (ext in listOf(".obj", ".mtl")) {
+                val assetPath = "achour_models/$modelId/$modelId$ext"
+                val outFile = File(targetDir, "$modelId$ext")
+                app.assets.open(assetPath).use { input ->
+                    outFile.outputStream().use { output ->
+                        input.copyTo(output)
                     }
                 }
             }
-
-            if (allPresent && installedVersion < ASSETS_VERSION) {
-                prefs.edit().putInt(KEY_ASSETS_VERSION, ASSETS_VERSION).apply()
-            }
-
-            // Ensure currently selected car paint color & icon setting stay synchronized.
-            val currentModelId = getSelectedModelId(app)
-            val currentColorId = getSelectedColorId(app)
-            writePaintColorToMtl(modelsRoot, currentModelId, colorById(currentColorId))
+            prefs.edit().putInt("$KEY_ASSETS_VERSION:$modelId", ASSETS_VERSION).apply()
+            true
         } catch (t: Throwable) {
-            LOG.warn("Failed installing Achour 3D vehicle models", t)
+            LOG.warn("Failed installing 3D model $modelId", t)
+            false
         }
     }
 
     @JvmStatic
     fun applyVehicleSelection(app: OsmandApplication, modelId: String, colorId: String) {
-        installBundledModels(app)
-
         val spec = byId(modelId)
         val paint = colorById(colorId)
+
+        if (!ensureModelInstalled(app, spec.id)) {
+            LOG.warn("Model ${spec.id} could not be installed before selection")
+            return
+        }
 
         app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
@@ -286,8 +235,147 @@ object AchourCarModels {
         }
 
         evictCached3dModel(app, spec.id)
+        activateModelInEngine(app, IndexConstants.MODEL_NAME_PREFIX + spec.id)
+    }
 
-        val modelKey = IndexConstants.MODEL_NAME_PREFIX + spec.id
+    @JvmStatic
+    fun applyCustomModel(app: OsmandApplication, dirName: String) {
+        val modelsRoot = app.getAppPath(IndexConstants.MODEL_3D_DIR) ?: return
+        val dir = File(modelsRoot, dirName)
+        if (!Model3dHelper.isModelExist(dir)) return
+
+        app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_MODEL_ID, KEY_CUSTOM_PREFIX + dirName)
+            .apply()
+
+        evictCached3dModel(app, dirName)
+        activateModelInEngine(app, IndexConstants.MODEL_NAME_PREFIX + dirName)
+    }
+
+    /**
+     * Lists custom user-imported `.obj` (+ optional `.mtl`) models stored inside the
+     * engine's `models/` directory so future licensed vehicles work without rebuilding the APK.
+     */
+    @JvmStatic
+    fun listCustomModels(app: OsmandApplication): List<AchourCustomCarModel> {
+        val result = ArrayList<AchourCustomCarModel>()
+        val modelsRoot = app.getAppPath(IndexConstants.MODEL_3D_DIR) ?: return result
+        val keys = runCatching { Model3dHelper.listModels(app) }.getOrDefault(emptyList())
+        for (modelKey in keys) {
+            val dirName = modelKey.removePrefix(IndexConstants.MODEL_NAME_PREFIX)
+            if (BUNDLED_IDS.contains(dirName)) continue
+            val dir = File(modelsRoot, dirName)
+            val objFile = File(dir, "$dirName.obj")
+            if (!objFile.exists()) continue
+            val mtlFile = File(dir, "$dirName.mtl")
+            result.add(
+                AchourCustomCarModel(
+                    dirName = dirName,
+                    displayName = formatCustomName(dirName),
+                    modelKey = modelKey,
+                    hasMtl = mtlFile.exists(),
+                    sizeBytes = objFile.length() + (if (mtlFile.exists()) mtlFile.length() else 0L)
+                )
+            )
+        }
+        return result.sortedBy { it.displayName.lowercase(Locale.ROOT) }
+    }
+
+    /**
+     * Imports a user-provided Wavefront `.obj` (and optional `.mtl`) via Android SAF URI.
+     * Validates that the `.obj` contains vertices (`v`), normals (`vn`), and faces (`f`)
+     * required by OsmAnd r5.5's `ObjParser.cpp`.
+     */
+    @JvmStatic
+    fun importCustomModel(
+        app: OsmandApplication,
+        rawName: String,
+        objUri: Uri,
+        mtlUri: Uri?
+    ): AchourImportResult {
+        return try {
+            val sanitized = rawName.trim()
+                .removeSuffix(".obj")
+                .removeSuffix(".OBJ")
+                .lowercase(Locale.ROOT)
+                .replace(Regex("[^a-z0-9_]+"), "_")
+                .trim('_')
+                .ifBlank { "custom_vehicle_${System.currentTimeMillis() / 1000}" }
+
+            if (BUNDLED_IDS.contains(sanitized)) {
+                return AchourImportResult(false, errorCode = "reserved_name")
+            }
+
+            val modelsRoot = app.getAppPath(IndexConstants.MODEL_3D_DIR)
+                ?: return AchourImportResult(false, errorCode = "storage_unavailable")
+            val targetDir = File(modelsRoot, sanitized)
+            if (!targetDir.exists() && !targetDir.mkdirs()) {
+                return AchourImportResult(false, errorCode = "storage_unavailable")
+            }
+
+            val objOut = File(targetDir, "$sanitized.obj")
+            app.contentResolver.openInputStream(objUri)?.use { input ->
+                objOut.outputStream().use { output -> input.copyTo(output) }
+            } ?: return AchourImportResult(false, errorCode = "read_failed")
+
+            var hasV = false
+            var hasVn = false
+            var hasF = false
+            objOut.bufferedReader().useLines { lines ->
+                for (line in lines) {
+                    val t = line.trimStart()
+                    if (t.startsWith("v ")) hasV = true
+                    else if (t.startsWith("vn ")) hasVn = true
+                    else if (t.startsWith("f ")) hasF = true
+                    if (hasV && hasVn && hasF) break
+                }
+            }
+            if (!hasV || !hasVn || !hasF) {
+                objOut.delete()
+                if (targetDir.listFiles().isNullOrEmpty()) targetDir.delete()
+                return AchourImportResult(false, errorCode = "invalid_obj")
+            }
+
+            val mtlOut = File(targetDir, "$sanitized.mtl")
+            var copiedMtl = false
+            if (mtlUri != null) {
+                app.contentResolver.openInputStream(mtlUri)?.use { input ->
+                    mtlOut.outputStream().use { output -> input.copyTo(output) }
+                    copiedMtl = mtlOut.exists() && mtlOut.length() > 0L
+                }
+            }
+            evictCached3dModel(app, sanitized)
+
+            val model = AchourCustomCarModel(
+                dirName = sanitized,
+                displayName = formatCustomName(sanitized),
+                modelKey = IndexConstants.MODEL_NAME_PREFIX + sanitized,
+                hasMtl = copiedMtl,
+                sizeBytes = objOut.length() + (if (copiedMtl) mtlOut.length() else 0L)
+            )
+            AchourImportResult(true, model = model)
+        } catch (t: Throwable) {
+            LOG.warn("Failed importing custom 3D OBJ model", t)
+            AchourImportResult(false, errorCode = "io_error")
+        }
+    }
+
+    @JvmStatic
+    fun deleteCustomModel(app: OsmandApplication, dirName: String): Boolean {
+        if (BUNDLED_IDS.contains(dirName)) return false
+        val modelsRoot = app.getAppPath(IndexConstants.MODEL_3D_DIR) ?: return false
+        val dir = File(modelsRoot, dirName)
+        if (!dir.exists()) return false
+        evictCached3dModel(app, dirName)
+        val ok = dir.deleteRecursively()
+        if (ok && getSelectedModelId(app) == KEY_CUSTOM_PREFIX + dirName) {
+            applyVehicleSelection(app, ALL_MODELS[0].id, getSelectedColorId(app))
+        }
+        return ok
+    }
+
+    private fun activateModelInEngine(app: OsmandApplication, modelKey: String) {
         val settings = app.settings
         settings.NAVIGATION_ICON.setModeValue(ApplicationMode.CAR, modelKey)
         settings.LOCATION_ICON.setModeValue(ApplicationMode.CAR, modelKey)
@@ -295,10 +383,19 @@ object AchourCarModels {
         settings.LOCATION_ICON.setModeValue(ApplicationMode.DEFAULT, modelKey)
         settings.ENABLE_3D_MAPS.setModeValue(ApplicationMode.CAR, true)
         settings.ENABLE_3D_MAP_OBJECTS.setModeValue(ApplicationMode.CAR, true)
+        // Smooth interpolated vehicle motion & rotation along GPS heading
+        settings.ANIMATE_MY_LOCATION.set(true)
 
         app.runInUIThread {
             app.osmandMap?.refreshMap(true)
         }
+    }
+
+    private fun formatCustomName(dirName: String): String {
+        return dirName.replace('_', ' ').split(' ')
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { w -> w.replaceFirstChar { it.uppercaseChar() } }
+            .ifBlank { dirName }
     }
 
     private fun writePaintColorToMtl(modelsRoot: File, modelId: String, paint: AchourPaintColor) {

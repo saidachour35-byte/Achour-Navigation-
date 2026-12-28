@@ -651,10 +651,10 @@ fun AchourNavigationOverlay(
                         )
                         Text(
                             text = when (activeLang) {
-                                "ar" -> "جارٍ حساب المسار الحقيقي في OsmAnd…"
-                                "de" -> "Echte Route wird in OsmAnd berechnet…"
-                                "tr" -> "OsmAnd gerçek rotayı hesaplıyor…"
-                                else -> "Calculating real route in OsmAnd…"
+                                "ar" -> "جارٍ حساب المسار الفعلي…"
+                                "de" -> "Echte Route wird berechnet…"
+                                "tr" -> "Gerçek rota hesaplanıyor…"
+                                else -> "Calculating real route…"
                             },
                             color = NavSky,
                             fontSize = 12.sp
@@ -848,13 +848,13 @@ fun AchourNavigationOverlay(
                                 }
                             }
 
-                            // Honest OsmAnd r5.5 alternative routes note
+                            // Honest offline single primary route note
                             Text(
                                 text = when (activeLang) {
-                                    "ar" -> "محرك OsmAnd أوفلاين يحسب مساراً أساسياً واحداً لكل إعداد (دون بدائل وهمية). بدّل خيارات التجنب لمشاهدة مسار بديل حقيقي."
-                                    "de" -> "OsmAnd Offline berechnet eine Hauptroute je Einstellung. Optionen ändern, um eine echte Alternative zu berechnen."
-                                    "tr" -> "OsmAnd çevrimdışı motoru ayar başına tek ana rota hesaplar; alternatif için seçenekleri değiştirin."
-                                    else -> "OsmAnd offline computes one primary route per configuration. Toggle options to compute a real alternative."
+                                    "ar" -> "محرك التوجيه أوفلاين يحسب مساراً أساسياً واحداً لكل إعداد (دون بدائل وهمية). بدّل خيارات التجنب لحساب مسار بديل حقيقي."
+                                    "de" -> "Offline-Routing berechnet eine Hauptroute je Einstellung. Optionen ändern, um eine echte Alternative zu berechnen."
+                                    "tr" -> "Çevrimdışı rota motoru ayar başına tek ana rota hesaplar; alternatif için seçenekleri değiştirin."
+                                    else -> "Offline routing computes one primary route per configuration. Toggle options to compute a real alternative."
                                 },
                                 color = NavMuted,
                                 fontSize = 10.sp
