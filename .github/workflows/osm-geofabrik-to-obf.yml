@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       region_id:
-        description: "Geofabrik region id (e.g. europe/germany/nordrhein-westfalen or europe/germany)"
+        description: "Geofabrik region id (e.g. europe/monaco for quick test, europe/germany/nordrhein-westfalen, or europe/germany)"
         required: true
         default: "europe/germany/nordrhein-westfalen"
         type: string
@@ -37,8 +37,11 @@ jobs:
       REGION_ID: ${{ github.event.inputs.region_id || 'europe/germany/nordrhein-westfalen' }}
       RELEASE_TAG: ${{ github.event.inputs.release_tag || 'osm-obf-latest' }}
       USE_INCREMENTAL: ${{ github.event.inputs.use_incremental_diff || 'true' }}
+      # Exact pinned OsmAnd-resources SHA matching .github/workflows/achour-navigation.yml (OsmAnd r5.5)
+      OSMAND_RESOURCES_SHA: "24c675b9385d84722f35a2992cb62d500d102d96"
+      # Official OsmAndMapCreator archive (note: OsmAnd does not publish per-patch 5.5 MapCreator ZIPs on download.osmand.net/releases/)
       OSMAND_MAP_CREATOR_URL: "https://download.osmand.net/latest-night-build/OsmAndMapCreator-main.zip"
-      OSMAND_RENDERING_TYPES_URL: "https://raw.githubusercontent.com/osmandapp/OsmAnd-resources/master/obf_creation/rendering_types.xml"
+      OSMAND_RENDERING_TYPES_URL: "https://raw.githubusercontent.com/osmandapp/OsmAnd-resources/24c675b9385d84722f35a2992cb62d500d102d96/obf_creation/rendering_types.xml"
 
     steps:
       - name: Checkout repository
@@ -55,7 +58,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install system tools (osmium, pyosmium, aria2, unzip)
+      - name: Install system tools (osmium, pyosmium, aria2, unzip, jq)
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends osmium-tool pyosmium aria2 unzip curl jq
@@ -100,46 +103,119 @@ jobs:
           restore-keys: |
             osm-pbf-${{ steps.meta.outputs.safe_slug }}-
 
-      - name: Download or incrementally update Geofabrik .osm.pbf
+      - name: Download or incrementally update Geofabrik .osm.pbf (safe exit-code handling)
         id: fetch_pbf
         run: |
           set -euo pipefail
           mkdir -p work/pbf_cache work/pbf_in work/obf_out
           CACHED_PBF="work/pbf_cache/${{ steps.meta.outputs.safe_slug }}.osm.pbf"
-          UPDATED_PBF="work/pbf_in/${{ steps.meta.outputs.safe_slug }}.osm.pbf"
+          WORK_PBF="work/pbf_in/${{ steps.meta.outputs.safe_slug }}.osm.pbf"
           USED_DIFF="false"
+          FRESH_DOWNLOAD="false"
+
+          validate_pbf() {
+            local file="$1"
+            test -s "$file" && osmium fileinfo "$file" >/dev/null 2>&1
+          }
 
           if [ "$USE_INCREMENTAL" = "true" ] && [ -f "$CACHED_PBF" ] && [ -n "${{ steps.meta.outputs.updates_url }}" ]; then
-            echo "Attempting incremental .osc.gz update via pyosmium-up-to-date..."
-            if pyosmium-up-to-date --server "${{ steps.meta.outputs.updates_url }}" --outfile "${CACHED_PBF}.new" -v "$CACHED_PBF"; then
-              mv "${CACHED_PBF}.new" "$CACHED_PBF"
-              USED_DIFF="true"
+            if ! validate_pbf "$CACHED_PBF"; then
+              echo "Cached PBF is invalid; will download full PBF."
+              rm -f "$CACHED_PBF"
             else
-              echo "Incremental diff failed or too old; falling back to full PBF download."
-              rm -f "${CACHED_PBF}.new"
+              echo "Applying sequential Geofabrik diffs via pyosmium-up-to-date..."
+              STAGE_PBF="${CACHED_PBF}.stage"
+              cp -f "$CACHED_PBF" "$STAGE_PBF"
+              CAUGHT_UP="false"
+              MAX_BATCHES=20
+              for BATCH in $(seq 1 "$MAX_BATCHES"); do
+                PREV_TS=$(osmium fileinfo -g header.option.osmosis_replication_timestamp "$STAGE_PBF" 2>/dev/null || true)
+                NEXT_PBF="${STAGE_PBF}.next"
+                rm -f "$NEXT_PBF"
+                set +e
+                pyosmium-up-to-date --server "${{ steps.meta.outputs.updates_url }}" --size 1024 --outfile "$NEXT_PBF" -v "$STAGE_PBF"
+                RC=$?
+                set -e
+
+                if [ "$RC" -eq 0 ]; then
+                  if validate_pbf "$NEXT_PBF"; then
+                    mv -f "$NEXT_PBF" "$STAGE_PBF"
+                    CAUGHT_UP="true"
+                    echo "Incremental diff batch $BATCH reached latest server state (exit code 0)."
+                    break
+                  else
+                    echo "Exit code 0 but resulting PBF failed osmium fileinfo; aborting incremental path."
+                    rm -f "$NEXT_PBF"
+                    break
+                  fi
+                elif [ "$RC" -eq 1 ]; then
+                  if validate_pbf "$NEXT_PBF"; then
+                    NEW_TS=$(osmium fileinfo -g header.option.osmosis_replication_timestamp "$NEXT_PBF" 2>/dev/null || true)
+                    if [ -n "$PREV_TS" ] && [ "$NEW_TS" = "$PREV_TS" ]; then
+                      echo "Exit code 1 but timestamp did not advance ($PREV_TS); aborting loop to avoid infinite stall."
+                      rm -f "$NEXT_PBF"
+                      break
+                    fi
+                    mv -f "$NEXT_PBF" "$STAGE_PBF"
+                    echo "Batch $BATCH applied cleanly (exit code 1: more diffs remain). Old: ${PREV_TS:-?} -> New: ${NEW_TS:-?}"
+                  else
+                    echo "Exit code 1 but intermediate PBF failed validation; aborting incremental path."
+                    rm -f "$NEXT_PBF"
+                    break
+                  fi
+                else
+                  echo "pyosmium-up-to-date failed fatally (exit code $RC); falling back to full PBF download."
+                  rm -f "$NEXT_PBF"
+                  break
+                fi
+              done
+
+              if [ "$CAUGHT_UP" = "true" ] && validate_pbf "$STAGE_PBF"; then
+                mv -f "$STAGE_PBF" "$CACHED_PBF"
+                USED_DIFF="true"
+              else
+                echo "Incremental update did not reach a complete up-to-date state; will download full PBF (never publishing incomplete PBF)."
+                rm -f "$STAGE_PBF"
+              fi
             fi
           fi
 
           if [ "$USED_DIFF" != "true" ] || [ ! -f "$CACHED_PBF" ]; then
             echo "Downloading full Geofabrik extract: ${{ steps.meta.outputs.pbf_url }}"
-            aria2c -x 4 -s 4 -c --file-allocation=none -d work/pbf_cache -o "${{ steps.meta.outputs.safe_slug }}.osm.pbf" "${{ steps.meta.outputs.pbf_url }}"
+            DL_TMP="work/pbf_cache/${{ steps.meta.outputs.safe_slug }}.osm.pbf.dl"
+            rm -f "$DL_TMP" "${DL_TMP}.aria2"
+            aria2c -x 4 -s 4 -c --file-allocation=none -d work/pbf_cache -o "${{ steps.meta.outputs.safe_slug }}.osm.pbf.dl" "${{ steps.meta.outputs.pbf_url }}"
+            if ! validate_pbf "$DL_TMP"; then
+              echo "ERROR: Downloaded PBF failed osmium fileinfo validation." >&2
+              exit 1
+            fi
+            mv -f "$DL_TMP" "$CACHED_PBF"
+            FRESH_DOWNLOAD="true"
           fi
 
-          cp -f "$CACHED_PBF" "$UPDATED_PBF"
-          OSM_DATE=$(osmium fileinfo -g header.option.osmosis_replication_timestamp "$UPDATED_PBF" 2>/dev/null || true)
+          cp -f "$CACHED_PBF" "$WORK_PBF"
+
+          # Extract genuine OSM data timestamp ONLY — NEVER fabricate current date!
+          OSM_DATE=$(osmium fileinfo -g header.option.osmosis_replication_timestamp "$WORK_PBF" 2>/dev/null || true)
           if [ -z "$OSM_DATE" ]; then
-            OSM_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+            OSM_DATE=$(osmium fileinfo -g header.option.timestamp "$WORK_PBF" 2>/dev/null || true)
           fi
-          echo "osm_data_date=$OSM_DATE" >> "$GITHUB_OUTPUT"
-          echo "used_incremental=$USED_DIFF" >> "$GITHUB_OUTPUT"
-          ls -lh "$UPDATED_PBF"
+          if [ -z "$OSM_DATE" ] && [ "$FRESH_DOWNLOAD" = "true" ]; then
+            RAW_LM=$(curl -fsSI "${{ steps.meta.outputs.pbf_url }}" | awk -F': ' 'tolower($1)=="last-modified"{print $2}' | tr -d '\r' | tail -n1 || true)
+            if [ -n "$RAW_LM" ]; then
+              OSM_DATE=$(date -u -d "$RAW_LM" +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || true)
+            fi
+          fi
+          echo "osm_data_date=${OSM_DATE}" >> "$GITHUB_OUTPUT"
+          echo "used_incremental=${USED_DIFF}" >> "$GITHUB_OUTPUT"
+          echo "Real OSM data timestamp: ${OSM_DATE:-<unknown — will NOT fabricate>}"
+          ls -lh "$WORK_PBF"
 
       - name: Save updated .osm.pbf cache (if <= 6 GB)
         if: ${{ !failure() }}
         run: |
           PBF_SIZE=$(stat -c%s "work/pbf_cache/${{ steps.meta.outputs.safe_slug }}.osm.pbf" 2>/dev/null || echo 0)
           echo "PBF size bytes: $PBF_SIZE"
-          # Note: GitHub Actions cache has a 10 GB total repo limit; skip caching huge whole-country extracts (>6 GB).
           if [ "$PBF_SIZE" -le 6442450944 ]; then
             echo "SHOULD_CACHE=true" >> "$GITHUB_ENV"
           else
@@ -153,18 +229,32 @@ jobs:
           path: work/pbf_cache
           key: osm-pbf-${{ steps.meta.outputs.safe_slug }}-${{ github.run_id }}
 
-      - name: Download official OsmAndMapCreator and rendering_types.xml
+      - name: Download OsmAndMapCreator and pinned r5.5 rendering_types.xml
         run: |
           set -euo pipefail
           mkdir -p work/creator work/tmp
           curl -fsSL "$OSMAND_MAP_CREATOR_URL" -o work/OsmAndMapCreator.zip
           unzip -q work/OsmAndMapCreator.zip -d work/creator
           curl -fsSL "$OSMAND_RENDERING_TYPES_URL" -o work/creator/rendering_types.xml
+          test -s work/creator/rendering_types.xml
+          echo "Pinned rendering_types.xml from OsmAnd-resources@${OSMAND_RESOURCES_SHA}"
+          ls -lh work/creator/OsmAndMapCreator.jar work/creator/rendering_types.xml
 
-      - name: Configure IndexBatchCreator (full streets, 3D buildings, bridges, tunnels, water, forests, routing, address)
+      - name: Convert .osm.pbf to OsmAnd .obf (full map, address, routing, POI, transport)
+        id: convert
         run: |
           set -euo pipefail
-          cat > work/batch.xml <<EOF
+          TOTAL_MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+          JAVA_XMX=$(( TOTAL_MEM_MB - 1536 ))
+          if [ "$JAVA_XMX" -lt 2048 ]; then
+            JAVA_XMX=2048
+          fi
+          echo "Available RAM: ${TOTAL_MEM_MB} MB -> Java heap -Xmx${JAVA_XMX}m"
+          CP="work/creator/OsmAndMapCreator.jar:work/creator/lib/OsmAnd-core.jar:work/creator/lib/*.jar"
+
+          if jar tf work/creator/OsmAndMapCreator.jar | grep -q '^net/osmand/data/index/IndexBatchCreator\.class$'; then
+            echo "Using net.osmand.data.index.IndexBatchCreator with pinned rendering_types.xml"
+            cat > work/batch.xml <<EOF
           <?xml version="1.0" encoding="utf-8"?>
           <batch_process>
             <process_attributes
@@ -187,21 +277,25 @@ jobs:
             </process>
           </batch_process>
           EOF
-          cat work/batch.xml
-
-      - name: Convert .osm.pbf to OsmAnd .obf via OsmAndMapCreator
-        run: |
-          set -euo pipefail
-          TOTAL_MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
-          JAVA_XMX=$(( TOTAL_MEM_MB - 1536 ))
-          if [ "$JAVA_XMX" -lt 2048 ]; then
-            JAVA_XMX=2048
+            cat work/batch.xml
+            java -Djava.util.logging.config.file=work/creator/logging.properties \
+              -Xmx"${JAVA_XMX}m" \
+              -cp "$CP" \
+              net.osmand.data.index.IndexBatchCreator work/batch.xml
+          elif [ -f work/creator/utilities.sh ]; then
+            echo "IndexBatchCreator not found in JAR; using utilities.sh generate-obf with pinned --rendering-types"
+            chmod +x work/creator/utilities.sh
+            (
+              cd work/creator
+              JAVA_OPTS="-Xmx${JAVA_XMX}m" ./utilities.sh generate-obf \
+                "$(pwd)/../pbf_in/${{ steps.meta.outputs.safe_slug }}.osm.pbf" \
+                --output="$(pwd)/../obf_out/${{ steps.meta.outputs.obf_name }}" \
+                --rendering-types="$(pwd)/rendering_types.xml"
+            )
+          else
+            echo "ERROR: Neither net.osmand.data.index.IndexBatchCreator nor utilities.sh found in OsmAndMapCreator archive." >&2
+            exit 1
           fi
-          echo "Running OsmAndMapCreator IndexBatchCreator with -Xmx${JAVA_XMX}m"
-          java -Djava.util.logging.config.file=work/creator/logging.properties \
-            -Xmx"${JAVA_XMX}m" \
-            -cp "work/creator/OsmAndMapCreator.jar:work/creator/lib/OsmAnd-core.jar:work/creator/lib/*.jar" \
-            net.osmand.util.IndexBatchCreator work/batch.xml
 
           GENERATED=$(find work/obf_out -maxdepth 1 -name "*.obf" | head -n1)
           if [ -z "$GENERATED" ]; then
@@ -211,11 +305,57 @@ jobs:
           fi
           TARGET="work/obf_out/${{ steps.meta.outputs.obf_name }}"
           if [ "$GENERATED" != "$TARGET" ]; then
-            mv "$GENERATED" "$TARGET"
+            mv -f "$GENERATED" "$TARGET"
           fi
           ls -lh "$TARGET"
 
-      - name: Fetch existing achour-osm-catalog.json from Release (if present) and update it
+      - name: Verify real .obf sections with OsmAnd BinaryInspector
+        id: verify_obf
+        run: |
+          set -euo pipefail
+          TARGET="work/obf_out/${{ steps.meta.outputs.obf_name }}"
+          CP="work/creator/OsmAndMapCreator.jar:work/creator/lib/OsmAnd-core.jar:work/creator/lib/*.jar"
+          INSPECT_OUT="work/inspector_report.txt"
+          java -Xmx2048m -cp "$CP" net.osmand.binary.BinaryInspector "$TARGET" > "$INSPECT_OUT" 2>&1
+          cat "$INSPECT_OUT"
+
+          FOUND=""
+          MISSING=""
+          for SEC in "Map data" "Address data" "Routing data" "Poi data" "Transport data"; do
+            if grep -qi "$SEC" "$INSPECT_OUT"; then
+              FOUND="${FOUND}${FOUND:+,}${SEC}"
+            else
+              MISSING="${MISSING}${MISSING:+,}${SEC}"
+            fi
+          done
+          echo "Verified sections: ${FOUND:-none}"
+          echo "Missing sections: ${MISSING:-none}"
+
+          # Require Map, Address, and Routing indexes (Transport/POI can be empty in tiny extracts like Monaco/islands, warn if absent)
+          for REQ in "Map data" "Address data" "Routing data"; do
+            if ! grep -qi "$REQ" "$INSPECT_OUT"; then
+              echo "ERROR: Compiled .obf is missing required index section: $REQ" >&2
+              exit 1
+            fi
+          done
+
+          echo "verified_sections=$FOUND" >> "$GITHUB_OUTPUT"
+          {
+            echo "### OpenStreetMap OBF Verification Report"
+            echo "- **Region ID:** \`${REGION_ID}\`"
+            echo "- **OBF File:** \`${{ steps.meta.outputs.obf_name }}\` ($(du -h "$TARGET" | cut -f1))"
+            echo "- **OsmAnd-resources SHA:** \`${OSMAND_RESOURCES_SHA}\`"
+            echo "- **Incremental Diff Applied:** \`${{ steps.fetch_pbf.outputs.used_incremental }}\`"
+            echo "- **OSM Data Timestamp:** \`${{ steps.fetch_pbf.outputs.osm_data_date || 'unknown' }}\`"
+            echo "- **Verified Indexes:** \`${FOUND}\`"
+            echo "- **Missing Optional Indexes:** \`${MISSING:-none}\`"
+            echo ""
+            echo "\`\`\`"
+            head -n 40 "$INSPECT_OUT"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fetch existing achour-osm-catalog.json from Release and update safely
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -225,20 +365,28 @@ jobs:
             gh release download "$RELEASE_TAG" --pattern "achour-osm-catalog.json" --dir work/release || true
           fi
           OBF_URL="https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${{ steps.meta.outputs.obf_name }}"
-          python3 osmand-prep/scripts/build_osm_catalog.py \
-            --catalog work/release/achour-osm-catalog.json \
-            --region-id "$REGION_ID" \
-            --obf-file "work/obf_out/${{ steps.meta.outputs.obf_name }}" \
-            --obf-url "$OBF_URL" \
-            --name "${{ steps.meta.outputs.name }}" \
-            --parent "${{ steps.meta.outputs.parent }}" \
-            --pbf-url "${{ steps.meta.outputs.pbf_url }}" \
-            --updates-url "${{ steps.meta.outputs.updates_url }}" \
-            --osm-data-date "${{ steps.fetch_pbf.outputs.osm_data_date }}" \
+          ARGS=(
+            --catalog work/release/achour-osm-catalog.json
+            --region-id "$REGION_ID"
+            --obf-file "work/obf_out/${{ steps.meta.outputs.obf_name }}"
+            --obf-url "$OBF_URL"
+            --name "${{ steps.meta.outputs.name }}"
+            --parent "${{ steps.meta.outputs.parent }}"
+            --pbf-url "${{ steps.meta.outputs.pbf_url }}"
+            --updates-url "${{ steps.meta.outputs.updates_url }}"
+            --osm-resources-sha "$OSMAND_RESOURCES_SHA"
+            --creator-source "$OSMAND_MAP_CREATOR_URL"
+            --indexes-verified
+            --verified-indexes "${{ steps.verify_obf.outputs.verified_sections }}"
             --skip-network
+          )
+          if [ -n "${{ steps.fetch_pbf.outputs.osm_data_date }}" ]; then
+            ARGS+=(--osm-data-date "${{ steps.fetch_pbf.outputs.osm_data_date }}")
+          fi
+          python3 osmand-prep/scripts/build_osm_catalog.py "${ARGS[@]}"
           cat work/release/achour-osm-catalog.json
 
-      - name: Publish .obf and achour-osm-catalog.json to GitHub Release
+      - name: Publish .obf and achour-osm-catalog.json to GitHub Release and verify assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -246,12 +394,17 @@ jobs:
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" \
               --title "OpenStreetMap (Geofabrik) OBF Maps" \
-              --notes "Compiled OsmAnd-compatible .obf maps converted from Geofabrik OpenStreetMap extracts via OsmAndMapCreator. Data: © OpenStreetMap contributors (ODbL)." \
+              --notes "Compiled OsmAnd-compatible .obf maps converted from Geofabrik OpenStreetMap extracts via OsmAndMapCreator with pinned OsmAnd-resources@${OSMAND_RESOURCES_SHA}. Data: © OpenStreetMap contributors (ODbL)." \
               --latest=false
           fi
           gh release upload "$RELEASE_TAG" \
             "work/obf_out/${{ steps.meta.outputs.obf_name }}" \
             "work/release/achour-osm-catalog.json" \
             --clobber
-          echo "Catalog URL for Achour Navigation Settings:"
-          echo "https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/achour-osm-catalog.json"
+
+          # Verify both assets are actually present in the Release
+          ASSETS=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')
+          echo "$ASSETS" | grep -Fxq "${{ steps.meta.outputs.obf_name }}"
+          echo "$ASSETS" | grep -Fxq "achour-osm-catalog.json"
+          echo "Verified Release assets on tag '$RELEASE_TAG'."
+          echo "Catalog URL: https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/achour-osm-catalog.json"

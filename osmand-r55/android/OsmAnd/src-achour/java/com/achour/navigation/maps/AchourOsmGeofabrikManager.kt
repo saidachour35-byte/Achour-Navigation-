@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.StatFs
 import net.osmand.PlatformUtil
 import net.osmand.plus.OsmandApplication
+import net.osmand.plus.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -36,7 +37,9 @@ data class GeofabrikRegion(
     val obfDataDate: String? = null,
     val obfFileName: String? = null,
     val pbfSizeBytes: Long? = null,
-    val pbfLastModified: String? = null
+    val pbfLastModified: String? = null,
+    val osmResourcesSha: String? = null,
+    val obfIndexesVerified: Boolean = false
 ) {
     val hasReadyObf: Boolean
         get() = !obfUrl.isNullOrBlank()
@@ -154,11 +157,23 @@ class AchourOsmGeofabrikManager private constructor(private val app: OsmandAppli
     var obfCatalogLoaded: Boolean = false
         private set
 
+    val defaultCatalogUrl: String
+        get() = runCatching {
+            app.getString(R.string.achour_osm_default_catalog_url).trim()
+        }.getOrDefault("")
+
     var obfCatalogUrl: String
-        get() = prefs.getString(KEY_OBF_CATALOG_URL, "").orEmpty().trim()
+        get() {
+            val saved = prefs.getString(KEY_OBF_CATALOG_URL, null)
+            return if (saved == null) defaultCatalogUrl else saved.trim()
+        }
         set(value) {
             prefs.edit().putString(KEY_OBF_CATALOG_URL, value.trim()).commit()
         }
+
+    fun resetCatalogUrlToDefault() {
+        prefs.edit().remove(KEY_OBF_CATALOG_URL).commit()
+    }
 
     val lastCheckedMs: Long
         get() = prefs.getLong(KEY_LAST_CHECK_MS, 0L)
@@ -257,14 +272,14 @@ class AchourOsmGeofabrikManager private constructor(private val app: OsmandAppli
                 val fetchedGf = httpGetString(GEOFABRIK_INDEX_URL)
                 if (!fetchedGf.isNullOrBlank()) {
                     gfJson = fetchedGf
-                    geofabrikCacheFile().writeText(fetchedGf, Charsets.UTF_8)
+                    atomicWriteText(geofabrikCacheFile(), fetchedGf)
                 }
             } catch (t: Throwable) {
                 LOG.warn("Failed fetching Geofabrik index", t)
                 errorMsg = "Geofabrik index fetch failed: ${t.message}"
             }
 
-            // 2. Fetch converted OBF catalog if user configured an HTTPS endpoint
+            // 2. Fetch converted OBF catalog from configured (or build-injected default) HTTPS endpoint
             val catalogEndpoint = obfCatalogUrl
             var loadedObfNow = false
             if (catalogEndpoint.startsWith("https://", ignoreCase = true) ||
@@ -274,7 +289,7 @@ class AchourOsmGeofabrikManager private constructor(private val app: OsmandAppli
                     val fetchedObf = httpGetString(catalogEndpoint)
                     if (!fetchedObf.isNullOrBlank()) {
                         obfJson = fetchedObf
-                        obfCatalogCacheFile().writeText(fetchedObf, Charsets.UTF_8)
+                        atomicWriteText(obfCatalogCacheFile(), fetchedObf)
                         loadedObfNow = true
                     }
                 } catch (t: Throwable) {
@@ -379,119 +394,208 @@ class AchourOsmGeofabrikManager private constructor(private val app: OsmandAppli
 
         executor.execute {
             val targetDir = AchourMapSourceManager.getOsmTargetDir(app).apply { mkdirs() }
-            val safeName = (region.obfFileName?.takeIf { it.endsWith(".obf", ignoreCase = true) }
-                ?: "${region.id.replace('/', '_').replace(Regex("[^a-zA-Z0-9._-]"), "_")}.osm_gf.obf")
+            val rawCandidate = region.obfFileName
+                ?.let { File(it).name } // prevent path traversal
+                ?.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                ?.takeIf { it.endsWith(".obf", ignoreCase = true) && !it.startsWith(".") }
+            val safeName = rawCandidate
+                ?: "${region.id.replace('/', '_').replace(Regex("[^a-zA-Z0-9._-]"), "_")}.osm_gf.obf"
             val partFile = File(targetDir, "$safeName.part")
+            val partMetaFile = File(targetDir, "$safeName.part.meta")
+            val stagedCheck = File(targetDir, "$safeName.check.obf")
             val finalFile = File(targetDir, safeName)
 
+            fun partMatchesCurrentVersion(): Boolean {
+                if (!partFile.exists() || !partMetaFile.exists()) return false
+                return runCatching {
+                    val meta = JSONObject(partMetaFile.readText(Charsets.UTF_8))
+                    val sameUrl = meta.optString("url") == url
+                    val expectedSha = region.obfSha256.orEmpty()
+                    val savedSha = meta.optString("sha256")
+                    val sameSha = expectedSha.isBlank() || savedSha.equals(expectedSha, ignoreCase = true)
+                    val expectedDate = region.obfDataDate.orEmpty()
+                    val savedDate = meta.optString("dataDate")
+                    val sameDate = expectedDate.isBlank() || savedDate == expectedDate
+                    sameUrl && sameSha && sameDate
+                }.getOrDefault(false)
+            }
+
+            fun savePartMeta(totalBytes: Long, serverDate: String?) {
+                runCatching {
+                    val obj = JSONObject()
+                    obj.put("url", url)
+                    obj.put("sha256", region.obfSha256.orEmpty())
+                    obj.put("dataDate", region.obfDataDate ?: serverDate.orEmpty())
+                    obj.put("totalBytes", totalBytes)
+                    atomicWriteText(partMetaFile, obj.toString())
+                }
+            }
+
             try {
-                // Free disk check before downloading
-                val freeBytes = runCatching { StatFs(targetDir.absolutePath).availableBytes }.getOrDefault(0L)
-                val expectedBytes = region.obfSizeBytes ?: 0L
-                val minRequired = if (expectedBytes > 0L) expectedBytes + (30L * 1024L * 1024L) else (50L * 1024L * 1024L)
-                if (freeBytes in 1 until minRequired) {
-                    throw IllegalStateException("Insufficient storage (${freeBytes / (1024 * 1024)} MB free).")
+                // Discard stale .part files from a different URL/version so resume never splices mismatched bytes
+                if (partFile.exists() && !partMatchesCurrentVersion()) {
+                    partFile.delete()
+                    partMetaFile.delete()
                 }
 
                 var existingBytes = if (partFile.exists()) partFile.length() else 0L
-                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = CONNECT_TIMEOUT_MS
-                    readTimeout = READ_TIMEOUT_MS
-                    instanceFollowRedirects = true
-                    if (existingBytes > 0L) {
-                        setRequestProperty("Range", "bytes=$existingBytes-")
-                    }
-                }
-                conn.connect()
-                val code = conn.responseCode
-                if (code == HttpURLConnection.HTTP_OK) {
-                    // Server ignored Range -> restart cleanly
-                    existingBytes = 0L
-                } else if (code != HttpURLConnection.HTTP_PARTIAL) {
-                    conn.disconnect()
-                    throw IllegalStateException("HTTP $code while downloading ${region.name}.")
+                val expectedBytes = region.obfSizeBytes ?: 0L
+
+                // Free disk check accounting for remaining download bytes + atomic replacement buffer
+                val freeBytes = runCatching { StatFs(targetDir.absolutePath).availableBytes }.getOrDefault(-1L)
+                val remainingBytes = if (expectedBytes > 0L) (expectedBytes - existingBytes).coerceAtLeast(0L) else 0L
+                val safetyBuffer = 30L * 1024L * 1024L
+                val minRequired = if (remainingBytes > 0L) remainingBytes + safetyBuffer else 50L * 1024L * 1024L
+                if (freeBytes >= 0L && freeBytes < minRequired) {
+                    throw IllegalStateException("Insufficient storage (${freeBytes / (1024 * 1024)} MB free, need ~${minRequired / (1024 * 1024)} MB).")
                 }
 
-                val contentLen = conn.getHeaderFieldLong("Content-Length", -1L)
-                val total = if (contentLen > 0L) existingBytes + contentLen else expectedBytes
-                val serverDate = conn.getHeaderField("Last-Modified")?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: region.obfDataDate
+                var serverDate: String? = region.obfDataDate
+                var retryWithoutRange = true
+                var downloadDone = false
 
-                BufferedInputStream(conn.inputStream, 32 * 1024).use { input ->
-                    FileOutputStream(partFile, existingBytes > 0L).use { output ->
-                        val buffer = ByteArray(32 * 1024)
-                        var totalRead = existingBytes
-                        var lastUiEmit = 0L
-                        while (true) {
-                            if (cancelDownloadFlag.get()) {
-                                conn.disconnect()
-                                publishDownload(OsmDownloadState(isDownloading = false, error = "Download cancelled."))
-                                return@execute
-                            }
-                            val count = input.read(buffer)
-                            if (count == -1) break
-                            output.write(buffer, 0, count)
-                            totalRead += count
-                            val now = System.currentTimeMillis()
-                            if (now - lastUiEmit >= 250L) {
-                                lastUiEmit = now
-                                publishDownload(
-                                    OsmDownloadState(
-                                        isDownloading = true,
-                                        regionId = region.id,
-                                        regionName = region.name,
-                                        bytesDownloaded = totalRead,
-                                        totalBytes = total
-                                    )
-                                )
-                            }
+                while (!downloadDone) {
+                    val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = CONNECT_TIMEOUT_MS
+                        readTimeout = READ_TIMEOUT_MS
+                        instanceFollowRedirects = true
+                        if (existingBytes > 0L) {
+                            setRequestProperty("Range", "bytes=$existingBytes-")
                         }
-                        output.flush()
                     }
+                    conn.connect()
+                    val code = conn.responseCode
+
+                    if (code == 416 /* Range Not Satisfiable */) {
+                        conn.disconnect()
+                        if (expectedBytes > 0L && partFile.exists() && partFile.length() == expectedBytes) {
+                            downloadDone = true
+                            break
+                        }
+                        if (retryWithoutRange) {
+                            retryWithoutRange = false
+                            partFile.delete()
+                            partMetaFile.delete()
+                            existingBytes = 0L
+                            continue
+                        }
+                        throw IllegalStateException("HTTP 416 while resuming ${region.name}.")
+                    }
+
+                    val appendMode: Boolean
+                    if (code == HttpURLConnection.HTTP_OK) {
+                        // Server ignored Range -> restart cleanly from byte 0
+                        existingBytes = 0L
+                        appendMode = false
+                    } else if (code == HttpURLConnection.HTTP_PARTIAL) {
+                        appendMode = existingBytes > 0L
+                    } else {
+                        conn.disconnect()
+                        throw IllegalStateException("HTTP $code while downloading ${region.name}.")
+                    }
+
+                    val contentLen = conn.getHeaderFieldLong("Content-Length", -1L)
+                    val total = if (contentLen > 0L) existingBytes + contentLen else expectedBytes
+                    // Prefer real OSM data timestamp from catalog; fall back to HTTP Last-Modified only if catalog has none
+                    serverDate = region.obfDataDate
+                        ?.takeIf { it.isNotBlank() }
+                        ?: conn.getHeaderField("Last-Modified")?.trim()?.takeIf { it.isNotEmpty() }
+
+                    // Re-check disk space if server returned a larger real Content-Length than catalog estimate
+                    if (contentLen > 0L) {
+                        val nowFree = runCatching { StatFs(targetDir.absolutePath).availableBytes }.getOrDefault(-1L)
+                        if (nowFree >= 0L && nowFree < contentLen + safetyBuffer) {
+                            conn.disconnect()
+                            throw IllegalStateException("Insufficient storage (${nowFree / (1024 * 1024)} MB free, need ~${(contentLen + safetyBuffer) / (1024 * 1024)} MB).")
+                        }
+                    }
+
+                    savePartMeta(total, serverDate)
+
+                    BufferedInputStream(conn.inputStream, 32 * 1024).use { input ->
+                        FileOutputStream(partFile, appendMode).use { output ->
+                            val buffer = ByteArray(32 * 1024)
+                            var totalRead = existingBytes
+                            var lastUiEmit = 0L
+                            while (true) {
+                                if (cancelDownloadFlag.get()) {
+                                    output.flush()
+                                    conn.disconnect()
+                                    publishDownload(OsmDownloadState(isDownloading = false, error = "Download cancelled."))
+                                    return@execute
+                                }
+                                val count = input.read(buffer)
+                                if (count == -1) break
+                                output.write(buffer, 0, count)
+                                totalRead += count
+                                val now = System.currentTimeMillis()
+                                if (now - lastUiEmit >= 250L) {
+                                    lastUiEmit = now
+                                    publishDownload(
+                                        OsmDownloadState(
+                                            isDownloading = true,
+                                            regionId = region.id,
+                                            regionName = region.name,
+                                            bytesDownloaded = totalRead,
+                                            totalBytes = total
+                                        )
+                                    )
+                                }
+                            }
+                            output.flush()
+                        }
+                    }
+                    conn.disconnect()
+                    downloadDone = true
                 }
-                conn.disconnect()
+
+                // Verify expected file size when published by catalog
+                if (expectedBytes > 0L && partFile.length() != expectedBytes) {
+                    throw IllegalStateException("Incomplete download (${partFile.length()} of $expectedBytes bytes). Tap Download to resume.")
+                }
 
                 // Verify SHA-256 if published by the catalog
                 val computedSha = sha256Of(partFile)
                 if (!region.obfSha256.isNullOrBlank() && !computedSha.equals(region.obfSha256, ignoreCase = true)) {
                     partFile.delete()
+                    partMetaFile.delete()
                     throw IllegalStateException("SHA-256 verification failed. Corrupted download removed.")
                 }
 
-                // Validate real OsmAnd .obf binary header (reject PBF/HTML/ZIP)
-                val stagedCheck = File(targetDir, "$safeName.check.obf")
+                // Stage & validate real OsmAnd .obf binary header (reject PBF/HTML/ZIP)
+                if (stagedCheck.exists()) stagedCheck.delete()
                 val checkFile = if (partFile.renameTo(stagedCheck)) stagedCheck else partFile
                 val validation = AchourMapSourceManager.validateObfFile(checkFile)
                 if (!validation.valid) {
                     checkFile.delete()
+                    partMetaFile.delete()
                     throw IllegalStateException(validation.reason ?: "Downloaded file is not a valid .obf map.")
                 }
 
-                if (finalFile.exists()) finalFile.delete()
-                if (!checkFile.renameTo(finalFile)) {
-                    checkFile.copyTo(finalFile, overwrite = true)
-                    checkFile.delete()
-                }
-
-                AchourMapSourceManager.recordOsmFileName(app, finalFile.name)
-                saveInstalledMeta(
-                    InstalledOsmMap(
-                        fileName = finalFile.name,
-                        regionId = region.id,
-                        displayName = region.name,
-                        sizeBytes = finalFile.length(),
-                        dataDate = serverDate,
-                        sha256 = computedSha,
-                        sourceUrl = url,
-                        updatesUrl = region.updatesUrl,
-                        importedLocally = false,
-                        installedAtMs = System.currentTimeMillis()
+                // Safe atomic replacement: backup old map first, install verified new map, persist meta, ONLY THEN drop backup
+                val installedBytes = checkFile.length()
+                safeAtomicInstall(checkFile, finalFile) {
+                    AchourMapSourceManager.recordOsmFileName(app, finalFile.name)
+                    saveInstalledMeta(
+                        InstalledOsmMap(
+                            fileName = finalFile.name,
+                            regionId = region.id,
+                            displayName = region.name,
+                            sizeBytes = installedBytes,
+                            dataDate = serverDate,
+                            sha256 = computedSha,
+                            sourceUrl = url,
+                            updatesUrl = region.updatesUrl,
+                            importedLocally = false,
+                            installedAtMs = System.currentTimeMillis()
+                        )
                     )
-                )
+                }
+                partMetaFile.delete()
 
-                // If OpenStreetMap is currently the active source, reload existing OsmAnd engine immediately
+                // If OpenStreetMap is currently the active source, reload existing OsmAnd engine cleanly
                 if (AchourMapSourceManager.getActiveSource(app) == AchourMapSource.OPENSTREETMAP) {
-                    AchourMapSourceManager.reloadOsmAndEngine(app)
+                    AchourMapSourceManager.reloadOsmAndEngine(app, clearAndRecalculateRoute = true)
                 }
 
                 publishDownload(
@@ -505,6 +609,7 @@ class AchourOsmGeofabrikManager private constructor(private val app: OsmandAppli
                     )
                 )
             } catch (t: Throwable) {
+                if (stagedCheck.exists()) stagedCheck.delete()
                 LOG.warn("OSM OBF download failed for ${region.id}", t)
                 publishDownload(
                     OsmDownloadState(
@@ -569,30 +674,27 @@ class AchourOsmGeofabrikManager private constructor(private val app: OsmandAppli
                 }
 
                 val sha = sha256Of(tempFile)
-                if (finalFile.exists()) finalFile.delete()
-                if (!tempFile.renameTo(finalFile)) {
-                    tempFile.copyTo(finalFile, overwrite = true)
-                    tempFile.delete()
+                val importedBytes = tempFile.length()
+                safeAtomicInstall(tempFile, finalFile) {
+                    AchourMapSourceManager.recordOsmFileName(app, finalFile.name)
+                    saveInstalledMeta(
+                        InstalledOsmMap(
+                            fileName = finalFile.name,
+                            regionId = normalizedName.removeSuffix(".obf").lowercase(Locale.ROOT),
+                            displayName = normalizedName.removeSuffix(".osm_gf.obf").removeSuffix(".obf").replace('_', ' '),
+                            sizeBytes = importedBytes,
+                            dataDate = null,
+                            sha256 = sha,
+                            sourceUrl = null,
+                            updatesUrl = null,
+                            importedLocally = true,
+                            installedAtMs = System.currentTimeMillis()
+                        )
+                    )
                 }
 
-                AchourMapSourceManager.recordOsmFileName(app, finalFile.name)
-                saveInstalledMeta(
-                    InstalledOsmMap(
-                        fileName = finalFile.name,
-                        regionId = normalizedName.removeSuffix(".obf").lowercase(Locale.ROOT),
-                        displayName = normalizedName.removeSuffix(".osm_gf.obf").removeSuffix(".obf").replace('_', ' '),
-                        sizeBytes = finalFile.length(),
-                        dataDate = null,
-                        sha256 = sha,
-                        sourceUrl = null,
-                        updatesUrl = null,
-                        importedLocally = true,
-                        installedAtMs = System.currentTimeMillis()
-                    )
-                )
-
                 if (AchourMapSourceManager.getActiveSource(app) == AchourMapSource.OPENSTREETMAP) {
-                    AchourMapSourceManager.reloadOsmAndEngine(app)
+                    AchourMapSourceManager.reloadOsmAndEngine(app, clearAndRecalculateRoute = true)
                 }
 
                 mainHandler.post {
@@ -699,7 +801,9 @@ class AchourOsmGeofabrikManager private constructor(private val app: OsmandAppli
                             obfSizeBytes = obfEntry?.optLong("sizeBytes", -1L)?.takeIf { it > 0L },
                             obfSha256 = obfEntry?.optString("obfSha256")?.takeIf { it.isNotBlank() },
                             obfDataDate = obfEntry?.optString("osmDataDate")?.takeIf { it.isNotBlank() },
-                            obfFileName = obfEntry?.optString("fileName")?.takeIf { it.isNotBlank() }
+                            obfFileName = obfEntry?.optString("fileName")?.takeIf { it.isNotBlank() },
+                            osmResourcesSha = obfEntry?.optString("osmAndResourcesSha")?.takeIf { it.isNotBlank() },
+                            obfIndexesVerified = obfEntry?.optBoolean("obfIndexesVerified", false) ?: false
                         )
                     )
                     seenIds.add(id)
@@ -724,7 +828,9 @@ class AchourOsmGeofabrikManager private constructor(private val app: OsmandAppli
                         obfSizeBytes = obj.optLong("sizeBytes", -1L).takeIf { it > 0L },
                         obfSha256 = obj.optString("obfSha256").takeIf { it.isNotBlank() },
                         obfDataDate = obj.optString("osmDataDate").takeIf { it.isNotBlank() },
-                        obfFileName = obj.optString("fileName").takeIf { it.isNotBlank() }
+                        obfFileName = obj.optString("fileName").takeIf { it.isNotBlank() },
+                        osmResourcesSha = obj.optString("osmAndResourcesSha").takeIf { it.isNotBlank() },
+                        obfIndexesVerified = obj.optBoolean("obfIndexesVerified", false)
                     )
                 )
             }
@@ -810,23 +916,114 @@ class AchourOsmGeofabrikManager private constructor(private val app: OsmandAppli
         persistAllMeta(all)
     }
 
-    private fun persistAllMeta(all: Map<String, InstalledOsmMap>) {
-        runCatching {
-            val root = JSONObject()
-            all.forEach { (k, v) ->
-                val obj = JSONObject()
-                obj.put("regionId", v.regionId)
-                obj.put("displayName", v.displayName)
-                obj.put("sizeBytes", v.sizeBytes)
-                v.dataDate?.let { obj.put("dataDate", it) }
-                v.sha256?.let { obj.put("sha256", it) }
-                v.sourceUrl?.let { obj.put("sourceUrl", it) }
-                v.updatesUrl?.let { obj.put("updatesUrl", it) }
-                obj.put("importedLocally", v.importedLocally)
-                obj.put("installedAtMs", v.installedAtMs)
-                root.put(k, obj)
+    private fun atomicWriteText(target: File, content: String) {
+        val parent = target.parentFile ?: return
+        parent.mkdirs()
+        val tmp = File(parent, ".${target.name}.${System.nanoTime()}.tmp")
+        tmp.writeText(content, Charsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+            val backup = if (target.exists()) File(parent, ".${target.name}.bak") else null
+            if (backup != null) {
+                if (backup.exists()) backup.delete()
+                if (!target.renameTo(backup)) {
+                    tmp.delete()
+                    throw IllegalStateException("Could not replace ${target.name} safely.")
+                }
             }
-            metaFile().writeText(root.toString(2), Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                backup?.renameTo(target)
+                tmp.delete()
+                throw IllegalStateException("Could not commit ${target.name}.")
+            }
+            backup?.delete()
         }
+    }
+
+    /**
+     * Safely replaces an existing `.obf` file without losing the previous working version on failure:
+     * 1) Moves the old file aside as `.prev_bak` (never deletes it first).
+     * 2) Installs the verified staged file into `finalFile` and checks exact byte length.
+     * 3) Runs `onPersistMeta()` to atomically save catalog metadata.
+     * 4) Rolls back `prev_bak -> finalFile` if ANY step fails; deletes `prev_bak` ONLY after success.
+     */
+    private fun safeAtomicInstall(
+        stagedFile: File,
+        finalFile: File,
+        onPersistMeta: () -> Unit
+    ) {
+        val expectedSize = stagedFile.length()
+        val parent = finalFile.parentFile ?: throw IllegalStateException("Missing destination directory.")
+        val backupFile = if (finalFile.exists()) {
+            File(parent, "${finalFile.name}.prev_bak_${System.nanoTime()}")
+        } else {
+            null
+        }
+        var installedNew = false
+        val tempCopy = File(parent, ".${finalFile.name}.installing_${System.nanoTime()}")
+
+        try {
+            if (backupFile != null) {
+                if (!finalFile.renameTo(backupFile)) {
+                    throw IllegalStateException("Could not back up existing ${finalFile.name}. Old map kept untouched.")
+                }
+            }
+
+            if (stagedFile.renameTo(finalFile)) {
+                installedNew = true
+            } else {
+                stagedFile.copyTo(tempCopy, overwrite = true)
+                if (tempCopy.length() != expectedSize) {
+                    throw IllegalStateException("Copied file size mismatch (${tempCopy.length()} != $expectedSize).")
+                }
+                if (!tempCopy.renameTo(finalFile)) {
+                    throw IllegalStateException("Could not finalize ${finalFile.name}.")
+                }
+                installedNew = true
+                stagedFile.delete()
+            }
+
+            if (!finalFile.exists() || finalFile.length() != expectedSize) {
+                throw IllegalStateException("Installed file verification failed for ${finalFile.name}.")
+            }
+
+            onPersistMeta()
+
+            // Only remove the backup copy after the new map AND metadata are safely on disk
+            backupFile?.delete()
+        } catch (t: Throwable) {
+            if (tempCopy.exists()) tempCopy.delete()
+            if (installedNew && finalFile.exists()) {
+                finalFile.delete()
+            }
+            if (backupFile != null && backupFile.exists() && !finalFile.exists()) {
+                if (!backupFile.renameTo(finalFile)) {
+                    runCatching {
+                        backupFile.copyTo(finalFile, overwrite = true)
+                        if (finalFile.length() == backupFile.length()) {
+                            backupFile.delete()
+                        }
+                    }
+                }
+            }
+            throw t
+        }
+    }
+
+    private fun persistAllMeta(all: Map<String, InstalledOsmMap>) {
+        val root = JSONObject()
+        all.forEach { (k, v) ->
+            val obj = JSONObject()
+            obj.put("regionId", v.regionId)
+            obj.put("displayName", v.displayName)
+            obj.put("sizeBytes", v.sizeBytes)
+            v.dataDate?.let { obj.put("dataDate", it) }
+            v.sha256?.let { obj.put("sha256", it) }
+            v.sourceUrl?.let { obj.put("sourceUrl", it) }
+            v.updatesUrl?.let { obj.put("updatesUrl", it) }
+            obj.put("importedLocally", v.importedLocally)
+            obj.put("installedAtMs", v.installedAtMs)
+            root.put(k, obj)
+        }
+        atomicWriteText(metaFile(), root.toString(2))
     }
 }

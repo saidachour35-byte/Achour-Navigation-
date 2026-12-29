@@ -19,4 +19,5 @@
     <string name="achour_voice_none_found">No matching voices installed for %1$s. Install a TTS voice pack in Android Settings.</string>
     <string name="achour_voice_tts_error">Could not initialize Android Text-to-Speech engine.</string>
     <string name="achour_cars_title">3D Vehicle Garage</string>
+    <string name="achour_osm_default_catalog_url" translatable="false"></string>
 </resources>

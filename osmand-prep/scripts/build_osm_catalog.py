@@ -112,7 +112,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--parent", default="", help="Optional parent region id override")
     parser.add_argument("--pbf-url", default="", help="Optional Geofabrik .osm.pbf URL")
     parser.add_argument("--updates-url", default="", help="Optional Geofabrik updates diff URL")
-    parser.add_argument("--osm-data-date", default="", help="Optional ISO-8601 OSM data timestamp")
+    parser.add_argument("--osm-data-date", default="", help="Optional ISO-8601 OSM data timestamp (never fabricated)")
+    parser.add_argument("--osm-resources-sha", default="", help="Optional pinned OsmAnd-resources commit SHA used for rendering_types.xml")
+    parser.add_argument("--creator-source", default="", help="Optional OsmAndMapCreator download URL/version used")
+    parser.add_argument("--indexes-verified", action="store_true", help="True only when BinaryInspector verified Map/Address/Routing indexes")
+    parser.add_argument("--verified-indexes", default="", help="Comma-separated list of verified BinaryInspector sections")
     parser.add_argument("--skip-network", action="store_true", help="Do not query Geofabrik index/HEAD")
     return parser.parse_args()
 
@@ -165,11 +169,27 @@ def main() -> int:
         entry["pbfUrl"] = pbf_url
     if updates_url:
         entry["updatesUrl"] = updates_url
+    if args.osm_resources_sha.strip():
+        entry["osmAndResourcesSha"] = args.osm_resources_sha.strip()
+    if args.creator_source.strip():
+        entry["mapCreatorSource"] = args.creator_source.strip()
+    if args.indexes_verified:
+        entry["obfIndexesVerified"] = True
+        if args.verified_indexes.strip():
+            entry["verifiedIndexes"] = [s.strip() for s in args.verified_indexes.split(",") if s.strip()]
 
     catalog = load_existing_catalog(args.catalog)
-    regions = [r for r in catalog["regions"] if isinstance(r, dict) and r.get("id") != args.region_id]
+    prior_regions = [r for r in catalog["regions"] if isinstance(r, dict)]
+    prior_other_ids = {r.get("id") for r in prior_regions if r.get("id") and r.get("id") != args.region_id}
+    regions = [r for r in prior_regions if r.get("id") != args.region_id]
     regions.append(entry)
     regions.sort(key=lambda r: str(r.get("name") or r.get("id") or "").lower())
+
+    # Safety assertion: never drop previously published regions
+    resulting_ids = {r.get("id") for r in regions}
+    if not prior_other_ids.issubset(resulting_ids):
+        missing = sorted(prior_other_ids - resulting_ids)
+        raise RuntimeError(f"Refusing to write catalog: would drop existing regions {missing}")
 
     catalog["schemaVersion"] = 1
     catalog["source"] = "geofabrik-osmandmapcreator"

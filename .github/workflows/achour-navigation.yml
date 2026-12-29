@@ -90,6 +90,30 @@ jobs:
           done
           echo "Achour Navigation + OsmAnd r5.5 workspace verified and ready."
 
+      - name: Inject default OpenStreetMap OBF catalog URL
+        env:
+          CUSTOM_CATALOG_URL: ${{ vars.ACHOUR_OSM_CATALOG_URL }}
+        run: |
+          set -euo pipefail
+          CATALOG_URL="${CUSTOM_CATALOG_URL:-https://github.com/${{ github.repository }}/releases/download/osm-obf-latest/achour-osm-catalog.json}"
+          DEST="_osmand_ws/android/OsmAnd/src-achour/res/values/strings.xml"
+          python3 - "$DEST" "$CATALOG_URL" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          path, url = sys.argv[1], sys.argv[2]
+          tree = ET.parse(path)
+          root = tree.getroot()
+          updated = False
+          for el in root.findall("string"):
+              if el.attrib.get("name") == "achour_osm_default_catalog_url":
+                  el.text = url
+                  updated = True
+          if not updated:
+              el = ET.SubElement(root, "string", {"name": "achour_osm_default_catalog_url", "translatable": "false"})
+              el.text = url
+          tree.write(path, encoding="utf-8", xml_declaration=True)
+          print(f"Injected achour_osm_default_catalog_url = {url}")
+          PY
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

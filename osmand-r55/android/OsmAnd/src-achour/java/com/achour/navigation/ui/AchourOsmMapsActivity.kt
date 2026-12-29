@@ -3,6 +3,8 @@ package com.achour.navigation.ui
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -133,6 +135,8 @@ private fun AchourOsmMapsScreen(
 
     var showServerDialog by remember { mutableStateOf(false) }
     var catalogUrlInput by remember { mutableStateOf(manager.obfCatalogUrl) }
+    var isSwitchingSource by remember { mutableStateOf(false) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var convertInfoRegion by remember { mutableStateOf<GeofabrikRegion?>(null) }
     var mapToDelete by remember { mutableStateOf<InstalledOsmMap?>(null) }
 
@@ -330,28 +334,43 @@ private fun AchourOsmMapsScreen(
                             modifier = Modifier.weight(1f)
                         )
                         Button(
+                            enabled = !isSwitchingSource,
                             onClick = {
-                                val res = AchourMapSourceManager.switchSource(app, AchourMapSource.OPENSTREETMAP)
-                                activeSource = res.activeSource
-                                Toast.makeText(
-                                    app,
-                                    if (res.success) {
-                                        tr(lang,
-                                            "تم التبديل إلى OpenStreetMap (${res.activatedCount} خريطة مفعّلة).",
-                                            "Zu OpenStreetMap gewechselt (${res.activatedCount} aktiv).",
-                                            "OpenStreetMap kaynağına geçildi (${res.activatedCount} aktif).",
-                                            "Switched to OpenStreetMap (${res.activatedCount} active).")
-                                    } else {
-                                        res.errorMessage ?: "Switch failed."
-                                    },
-                                    Toast.LENGTH_LONG
-                                ).show()
+                                if (!isSwitchingSource) {
+                                    isSwitchingSource = true
+                                    Thread {
+                                        val res = AchourMapSourceManager.switchSource(app, AchourMapSource.OPENSTREETMAP)
+                                        mainHandler.post {
+                                            isSwitchingSource = false
+                                            activeSource = res.activeSource
+                                            installedTick += 1
+                                            Toast.makeText(
+                                                app,
+                                                if (res.success) {
+                                                    tr(lang,
+                                                        "تم التبديل إلى OpenStreetMap (${res.activatedCount} خريطة مفعّلة).",
+                                                        "Zu OpenStreetMap gewechselt (${res.activatedCount} aktiv).",
+                                                        "OpenStreetMap kaynağına geçildi (${res.activatedCount} aktif).",
+                                                        "Switched to OpenStreetMap (${res.activatedCount} active).")
+                                                } else {
+                                                    res.errorMessage ?: "Switch failed."
+                                                },
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    }.start()
+                                }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text(tr(lang, "تفعيل", "Aktivieren", "Etkinleştir", "Activate"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (isSwitchingSource) tr(lang, "جارٍ التبديل…", "Wechsel…", "Geçiliyor…", "Switching…")
+                                else tr(lang, "تفعيل", "Aktivieren", "Etkinleştir", "Activate"),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
@@ -602,10 +621,13 @@ private fun AchourOsmMapsScreen(
                                         )
                                         val sizeLabel = region.obfSizeBytes?.let { AchourPreferences.formatBytes(it) }
                                             ?: region.pbfSizeBytes?.let { "PBF: ${AchourPreferences.formatBytes(it)}" }
-                                        val dateLabel = region.obfDataDate ?: region.pbfLastModified
+                                        val dateLabel = (region.obfDataDate ?: region.pbfLastModified)
+                                            ?: tr(lang, "التاريخ: غير معروف", "Datum: unbekannt", "Tarih: bilinmiyor", "Date: unknown")
                                         val meta = listOfNotNull(
-                                            if (region.hasReadyObf) tr(lang, "جاهز (.obf)", ".obf bereit", ".obf hazır", ".obf ready")
-                                            else tr(lang, "PBF خام فقط", "Nur rohes PBF", "Sadece PBF", "Raw PBF only"),
+                                            if (region.hasReadyObf) {
+                                                if (region.obfIndexesVerified) tr(lang, "جاهز (.obf · مفحوص)", ".obf bereit (geprüft)", ".obf hazır (doğrulandı)", ".obf ready (verified)")
+                                                else tr(lang, "جاهز (.obf)", ".obf bereit", ".obf hazır", ".obf ready")
+                                            } else tr(lang, "PBF خام فقط", "Nur rohes PBF", "Sadece PBF", "Raw PBF only"),
                                             sizeLabel,
                                             dateLabel
                                         ).joinToString(" · ")
@@ -738,7 +760,8 @@ private fun AchourOsmMapsScreen(
                                         Text(item.displayName, color = colors.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                         val details = listOfNotNull(
                                             AchourPreferences.formatBytes(item.sizeBytes),
-                                            item.dataDate?.let { tr(lang, "بيانات: $it", "Stand: $it", "Tarih: $it", "Data: $it") },
+                                            item.dataDate?.let { tr(lang, "بيانات: $it", "Stand: $it", "Tarih: $it", "Data: $it") }
+                                                ?: tr(lang, "بيانات: غير معروف", "Stand: unbekannt", "Tarih: bilinmiyor", "Data: unknown"),
                                             if (item.importedLocally) tr(lang, "مستورد محلياً", "Lokal importiert", "Yerel içe aktarım", "Local import") else null,
                                             if (item.updatesUrl != null) tr(lang, "تحديثات تفاضلية (.osc.gz) متوفرة في الخادم", "Diffs verfügbar (CI)", "Fark güncelleme var", "Diffs supported (CI)") else null
                                         ).joinToString(" · ")
@@ -806,11 +829,27 @@ private fun AchourOsmMapsScreen(
                         placeholder = { Text("https://.../achour-osm-catalog.json", fontSize = 11.sp) },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (manager.defaultCatalogUrl.isNotBlank()) {
+                        TextButton(
+                            onClick = { catalogUrlInput = manager.defaultCatalogUrl },
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text(
+                                tr(lang, "استعادة الرابط الافتراضي", "Standard-URL wiederherstellen", "Varsayılan URL'yi geri yükle", "Restore default URL"),
+                                color = colors.accent,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    manager.obfCatalogUrl = catalogUrlInput
+                    if (catalogUrlInput.trim() == manager.defaultCatalogUrl && manager.defaultCatalogUrl.isNotBlank()) {
+                        manager.resetCatalogUrlToDefault()
+                    } else {
+                        manager.obfCatalogUrl = catalogUrlInput
+                    }
                     showServerDialog = false
                     manager.refreshCatalogs(force = true)
                 }) { Text(tr(lang, "حفظ وتحديث", "Speichern & Laden", "Kaydet ve Yenile", "Save & Refresh")) }
