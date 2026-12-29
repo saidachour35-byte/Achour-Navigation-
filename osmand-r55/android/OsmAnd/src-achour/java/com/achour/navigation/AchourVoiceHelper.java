@@ -10,6 +10,7 @@ import androidx.annotation.Nullable;
 
 import net.osmand.PlatformUtil;
 import net.osmand.plus.OsmandApplication;
+import net.osmand.plus.settings.backend.ApplicationMode;
 
 import org.apache.commons.logging.Log;
 
@@ -31,6 +32,8 @@ public final class AchourVoiceHelper {
 	public static final String PREFS_NAME = "achour_voice_prefs";
 	private static final String KEY_PREFIX = "selected_tts_voice_";
 	private static final String KEY_GLOBAL_FALLBACK = "selected_tts_voice_global";
+	private static final String KEY_GUIDANCE_VOLUME = "guidance_tts_volume";
+	private static final String KEY_GUIDANCE_MUTED = "guidance_tts_muted";
 
 	public static final String GENDER_FEMALE = "female";
 	public static final String GENDER_MALE = "male";
@@ -101,6 +104,64 @@ public final class AchourVoiceHelper {
 				.edit()
 				.remove(KEY_PROVIDER_PREFIX + normalizeLang(langCode))
 				.apply();
+	}
+
+	/**
+	 * Independent navigation guidance volume (0.0f .. 1.0f), persisted locally.
+	 * Applied directly to Android TTS utterances via KEY_PARAM_VOLUME so device media
+	 * and ringtone volumes remain untouched.
+	 */
+	public static float getGuidanceVolume(@NonNull Context context) {
+		float raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+				.getFloat(KEY_GUIDANCE_VOLUME, 1.0f);
+		if (Float.isNaN(raw) || Float.isInfinite(raw)) {
+			return 1.0f;
+		}
+		return Math.max(0.0f, Math.min(1.0f, raw));
+	}
+
+	public static void saveGuidanceVolume(@NonNull Context context, float volume) {
+		float clamped = Math.max(0.0f, Math.min(1.0f, volume));
+		context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+				.edit()
+				.putFloat(KEY_GUIDANCE_VOLUME, clamped)
+				.commit();
+	}
+
+	public static boolean isGuidanceMuted(@NonNull Context context) {
+		return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+				.getBoolean(KEY_GUIDANCE_MUTED, false);
+	}
+
+	public static void setGuidanceMuted(@NonNull OsmandApplication app, boolean muted) {
+		app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+				.edit()
+				.putBoolean(KEY_GUIDANCE_MUTED, muted)
+				.commit();
+		try {
+			ApplicationMode active = app.getSettings().getApplicationMode();
+			if (active != null) {
+				app.getSettings().VOICE_MUTE.setModeValue(active, muted);
+			}
+			app.getSettings().VOICE_MUTE.setModeValue(ApplicationMode.CAR, muted);
+			app.getSettings().VOICE_MUTE.setModeValue(ApplicationMode.DEFAULT, muted);
+			app.getRoutingHelper().getVoiceRouter().setMute(muted);
+		} catch (Throwable t) {
+			LOG.warn("Failed syncing navigation mute state to OsmAnd VoiceRouter", t);
+		}
+	}
+
+	public static void applySavedMuteState(@NonNull OsmandApplication app) {
+		boolean muted = isGuidanceMuted(app);
+		try {
+			ApplicationMode active = app.getSettings().getApplicationMode();
+			if (active != null) {
+				app.getSettings().VOICE_MUTE.setModeValue(active, muted);
+			}
+			app.getRoutingHelper().getVoiceRouter().setMute(muted);
+		} catch (Throwable t) {
+			LOG.warn("Failed applying saved navigation mute state", t);
+		}
 	}
 
 	/**

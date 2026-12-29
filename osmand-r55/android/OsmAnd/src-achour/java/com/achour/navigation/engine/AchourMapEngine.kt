@@ -21,6 +21,8 @@ import net.osmand.plus.base.MapViewTrackingUtilities
 import net.osmand.plus.helpers.RestoreNavigationHelper
 import net.osmand.plus.mapmarkers.MapMarker
 import net.osmand.plus.mapmarkers.MapMarkersHelper.MapMarkerChangedListener
+import com.achour.navigation.ui.AchourPreferences
+import net.osmand.plus.render.RendererRegistry
 import net.osmand.plus.routing.IRouteInformationListener
 import net.osmand.plus.settings.backend.ApplicationMode
 import net.osmand.plus.settings.backend.OsmandSettings
@@ -83,6 +85,9 @@ class AchourMapEngine(private val activity: AppCompatActivity) {
                     if (!mapView.animatedDraggingThread.isAnimating) {
                         app.osmandMap.saveLastKnownMapElevation(prevAppMode)
                     }
+                }
+                if (currentMode != null) {
+                    AchourPreferences.syncAppearanceSettingsToMode(app, currentMode)
                 }
                 applyRendererSettings(refreshMapView = true)
             }
@@ -369,6 +374,7 @@ class AchourMapEngine(private val activity: AppCompatActivity) {
         val targets = app.targetPointsHelper
         targets.clearStartPoint(false)
         targets.navigateToPoint(destination, false, -1, description)
+        retainUserMapStyle()
         app.osmandMap.mapActions.enterRoutePlanningModeGivenGpx(null, null, null, true, false)
     }
 
@@ -378,6 +384,7 @@ class AchourMapEngine(private val activity: AppCompatActivity) {
 
     fun startNavigation() {
         AndroidUtils.requestNotificationPermissionIfNeeded(activity)
+        retainUserMapStyle()
         app.osmandMap.mapActions.startNavigation()
         applyAudioStream()
         applyKeepScreenOn()
@@ -414,6 +421,60 @@ class AchourMapEngine(private val activity: AppCompatActivity) {
         } else {
             applyRendererSettings(refreshMapView = true)
         }
+    }
+
+    fun apply3DMode(enabled: Boolean, tiltAngle: Float = AchourPreferences.getUserTiltAngle(app)) {
+        val activeMode = settings.applicationMode ?: ApplicationMode.CAR
+        AchourPreferences.setUserEnable3D(app, enabled)
+        if (enabled && !settings.isOpenGlRendererEnabled) {
+            settings.setOpenGlRendererEnabled(true)
+        }
+        val targetTilt = if (enabled) tiltAngle.coerceIn(20f, 65f) else 90f
+        AchourPreferences.setUserTiltAngle(app, targetTilt)
+        AchourPreferences.ALL_DRIVING_MODES.forEach { m ->
+            runCatching { settings.setLastKnownMapElevation(m, targetTilt) }
+        }
+        if (enabled && !mapView.hasMapRenderer() && initializedRenderingOnce) {
+            runCatching { app.osmandMap.setupRenderingView() }
+        }
+        runCatching { mapView.setElevationAngle(targetTilt) }
+        runCatching { mapView.refreshMap(true) }
+        LOG.info("Applied 3D mode=$enabled, tilt=$targetTilt, hasMapRenderer=${mapView.hasMapRenderer()}, mode=$activeMode")
+    }
+
+    /**
+     * Validates and applies the selected OsmAnd map style across all driving modes.
+     * Falls back safely to RendererRegistry.DEFAULT_RENDER if the requested style fails
+     * to load so the map cannot become blank/black/white.
+     */
+    fun applyMapStyle(rendererKey: String): Boolean {
+        val fallbackKey = RendererRegistry.DEFAULT_RENDER
+        val rules = runCatching { app.rendererRegistry.getRenderer(rendererKey) }.getOrNull()
+        val appliedKey = if (rules != null) {
+            val ok = runCatching {
+                app.rendererRegistry.setCurrentSelectedRender(rules)
+                true
+            }.getOrDefault(false)
+            if (ok) rendererKey else fallbackKey
+        } else {
+            runCatching {
+                app.rendererRegistry.getRenderer(fallbackKey)?.let {
+                    app.rendererRegistry.setCurrentSelectedRender(it)
+                }
+            }
+            fallbackKey
+        }
+        AchourPreferences.setUserRenderer(app, appliedKey)
+        runCatching {
+            mapView.updateMapSettings(true, null)
+            mapView.refreshMap(true)
+        }
+        return appliedKey == rendererKey
+    }
+
+    private fun retainUserMapStyle() {
+        val preferred = AchourPreferences.getUserRenderer(app) ?: return
+        applyMapStyle(preferred)
     }
 
     // =========================================================================

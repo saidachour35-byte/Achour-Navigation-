@@ -18,17 +18,5 @@
     <string name="achour_voice_count">%1$d أصوات متاحة (%2$s)</string>
     <string name="achour_voice_none_found">لا توجد أصوات مطابقة مثبتة للغة %1$s. ثبّت حزمة صوت في إعدادات Android.</string>
     <string name="achour_voice_tts_error">تعذر تشغيل محرك النطق (Text-to-Speech) في Android.</string>
-    <string name="achour_sat_title">صور الأقمار الصناعية</string>
-    <string name="achour_sat_mode_standard">عادية</string>
-    <string name="achour_sat_mode_online">عبر الإنترنت</string>
-    <string name="achour_sat_mode_offline">دون إنترنت</string>
-    <string name="achour_sat_mode_standard_applied">تم تفعيل الخريطة المتجهة العادية.</string>
-    <string name="achour_sat_mode_online_applied">تم تفعيل وضع Satellite المباشر عبر الإنترنت.</string>
-    <string name="achour_sat_mode_offline_applied">تم تفعيل وضع Satellite دون إنترنت من ملف .sqlitedb.</string>
-    <string name="achour_sat_change_region">تغيير المنطقة</string>
-    <string name="achour_sat_downloading">جارٍ تنزيل صور المنطقة…</string>
-    <string name="achour_sat_download">تنزيل المنطقة</string>
-    <string name="achour_sat_cancel">إلغاء</string>
-    <string name="achour_sat_delete">حذف الأرشيف المحفوظ (.sqlitedb)</string>
     <string name="achour_cars_title">المركبات ثلاثية الأبعاد</string>
 </resources>

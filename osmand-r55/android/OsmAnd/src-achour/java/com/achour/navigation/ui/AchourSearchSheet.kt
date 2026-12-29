@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import androidx.appcompat.app.AppCompatActivity
 import com.achour.navigation.engine.AchourMapEngine
+import com.achour.navigation.search.AchourAddressSearchHelper
+import com.achour.navigation.search.ParsedAddressQuery
 import net.osmand.PlatformUtil
 import net.osmand.ResultMatcher
 import net.osmand.data.FavouritePoint
@@ -80,7 +82,9 @@ private data class AchourSearchEntry(
     val pointType: String,
     val favouritePoint: FavouritePoint? = null,
     val distanceMeters: Double = -1.0,
-    val zoomHint: Int = 16
+    val zoomHint: Int = 16,
+    val cityName: String? = null,
+    val relevanceScore: Int = 0
 )
 
 /**
@@ -117,6 +121,7 @@ fun AchourSearchSheet(
     }
 
     var query by remember { mutableStateOf("") }
+    var cityFilter by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
     var onlineFallbackUsed by remember { mutableStateOf(false) }
     var liveResults by remember { mutableStateOf<List<AchourSearchEntry>>(emptyList()) }
@@ -124,6 +129,9 @@ fun AchourSearchSheet(
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var entryToSave by remember { mutableStateOf<AchourSearchEntry?>(null) }
     var dataVersion by remember { mutableIntStateOf(0) }
+    val parsedQuery = remember(query, cityFilter) {
+        AchourAddressSearchHelper.parseQuery(query, cityFilter)
+    }
 
     val savedPlaces = remember(refreshTick, dataVersion) {
         app.favoritesHelper.favouritePoints
@@ -176,16 +184,19 @@ fun AchourSearchSheet(
             }
     }
 
-    val matchingSaved = remember(savedPlaces, query) {
-        val q = query.trim().lowercase(Locale.ROOT)
-        if (q.isEmpty()) savedPlaces
-        else savedPlaces.filter {
-            it.title.lowercase(Locale.ROOT).contains(q) || it.subtitle.lowercase(Locale.ROOT).contains(q)
+    val matchingSaved = remember(savedPlaces, query, cityFilter) {
+        val normQ = AchourAddressSearchHelper.normalize(query)
+        val normCity = AchourAddressSearchHelper.normalize(cityFilter)
+        savedPlaces.filter { entry ->
+            val hay = AchourAddressSearchHelper.normalize("${entry.title} ${entry.subtitle}")
+            val qOk = normQ.isEmpty() || hay.contains(normQ)
+            val cOk = normCity.length < 2 || hay.contains(normCity)
+            qOk && cOk
         }
     }
 
     @Suppress("DEPRECATION")
-    fun runOnlineGeocoderFallback(q: String, token: Int) {
+    fun runOnlineGeocoderFallback(parsed: ParsedAddressQuery, token: Int) {
         if (!Geocoder.isPresent()) {
             mainHandler.post {
                 if (searchToken.get() == token) {
@@ -194,6 +205,7 @@ fun AchourSearchSheet(
             }
             return
         }
+        val queryForGeocoder = parsed.normalizedCoreQuery.ifBlank { parsed.rawQuery }
         OsmAndTaskManager.executeTask(object : android.os.AsyncTask<Void, Void, List<AchourSearchEntry>>() {
             override fun doInBackground(vararg params: Void?): List<AchourSearchEntry> {
                 return try {
@@ -204,23 +216,47 @@ fun AchourSearchSheet(
                         else -> Locale.ENGLISH
                     }
                     val geocoder = Geocoder(activity, locale)
-                    geocoder.getFromLocationName(q, 8).orEmpty().mapIndexed { idx, addr ->
-                        val streetLine = listOfNotNull(addr.thoroughfare, addr.subThoroughfare).joinToString(" ").trim()
-                        val title = streetLine.ifBlank { addr.featureName?.takeIf { it.isNotBlank() } ?: q }
-                        val sub = listOfNotNull(addr.postalCode, addr.locality, addr.adminArea, addr.countryName)
-                            .distinct().joinToString(" · ")
-                        AchourSearchEntry(
-                            id = "geo|$idx|${addr.latitude}|${addr.longitude}",
-                            title = title,
-                            subtitle = sub,
-                            lat = addr.latitude,
-                            lon = addr.longitude,
-                            source = SearchEntrySource.ONLINE_GEOCODER_UNVERIFIED,
-                            pointType = PointDescription.POINT_TYPE_LOCATION,
-                            distanceMeters = MapUtils.getDistance(refCenter.latitude, refCenter.longitude, addr.latitude, addr.longitude),
-                            zoomHint = if (streetLine.isNotEmpty()) 17 else 14
-                        )
-                    }
+                    geocoder.getFromLocationName(queryForGeocoder, 12).orEmpty()
+                        .mapIndexed { idx, addr ->
+                            val streetLine = listOfNotNull(addr.thoroughfare, addr.subThoroughfare).joinToString(" ").trim()
+                            val title = AchourAddressSearchHelper.buildDisplayTitle(
+                                rawName = streetLine.ifBlank { addr.featureName },
+                                streetName = addr.thoroughfare,
+                                relatedObjectName = addr.locality
+                            ).ifBlank { queryForGeocoder }
+                            val cityLabel = addr.locality?.takeIf { it.isNotBlank() }
+                            val sub = listOfNotNull(addr.postalCode, cityLabel, addr.adminArea, addr.countryName)
+                                .distinct().joinToString(" · ")
+                            val dist = MapUtils.getDistance(refCenter.latitude, refCenter.longitude, addr.latitude, addr.longitude)
+                            val score = AchourAddressSearchHelper.scoreCandidate(
+                                parsed = parsed,
+                                title = title,
+                                subtitle = sub,
+                                cityName = cityLabel,
+                                isHouseObject = !addr.subThoroughfare.isNullOrBlank(),
+                                isStreetObject = !addr.thoroughfare.isNullOrBlank(),
+                                isSavedPlace = false,
+                                distanceMeters = dist
+                            )
+                            AchourSearchEntry(
+                                id = "geo|$idx|${addr.latitude}|${addr.longitude}",
+                                title = title,
+                                subtitle = sub,
+                                lat = addr.latitude,
+                                lon = addr.longitude,
+                                source = SearchEntrySource.ONLINE_GEOCODER_UNVERIFIED,
+                                pointType = PointDescription.POINT_TYPE_LOCATION,
+                                distanceMeters = dist,
+                                zoomHint = if (streetLine.isNotEmpty()) 17 else 14,
+                                cityName = cityLabel,
+                                relevanceScore = score
+                            )
+                        }
+                        .filter { entry ->
+                            AchourAddressSearchHelper.matchesCityScope(parsed, entry.title, entry.subtitle, entry.cityName)
+                        }
+                        .sortedByDescending { it.relevanceScore }
+                        .take(15)
                 } catch (_: Throwable) {
                     emptyList()
                 }
@@ -236,7 +272,7 @@ fun AchourSearchSheet(
         })
     }
 
-    fun executeSearch(rawQuery: String) {
+    fun executeSearch(rawQuery: String, explicitCity: String = cityFilter) {
         val trimmed = rawQuery.trim()
         val token = searchToken.incrementAndGet()
         if (trimmed.length < 2) {
@@ -245,6 +281,8 @@ fun AchourSearchSheet(
             liveResults = emptyList()
             return
         }
+        val parsed = AchourAddressSearchHelper.parseQuery(trimmed, explicitCity)
+        val coreQuery = parsed.normalizedCoreQuery.ifBlank { trimmed }
         isSearching = true
         onlineFallbackUsed = false
         liveResults = emptyList()
@@ -257,23 +295,32 @@ fun AchourSearchSheet(
         val collected = mutableListOf<AchourSearchEntry>()
         val finished = AtomicBoolean(false)
 
+        fun rankAndFilter(raw: List<AchourSearchEntry>): List<AchourSearchEntry> {
+            return raw
+                .filter { entry ->
+                    AchourAddressSearchHelper.matchesCityScope(parsed, entry.title, entry.subtitle, entry.cityName)
+                }
+                .sortedByDescending { it.relevanceScore }
+                .take(30)
+        }
+
         val finalizeResults: () -> Unit = {
             if (searchToken.get() == token && finished.compareAndSet(false, true)) {
-                val snapshot = synchronized(collected) { collected.toList() }
+                val snapshot = synchronized(collected) { rankAndFilter(collected.toList()) }
                 mainHandler.post {
                     if (searchToken.get() == token) {
                         if (snapshot.isNotEmpty()) {
                             liveResults = snapshot
                             isSearching = false
                         } else {
-                            runOnlineGeocoderFallback(trimmed, token)
+                            runOnlineGeocoderFallback(parsed, token)
                         }
                     }
                 }
             }
         }
 
-        core.search(trimmed, false, object : ResultMatcher<SearchResult> {
+        core.search(coreQuery, false, object : ResultMatcher<SearchResult> {
             override fun publish(sr: SearchResult?): Boolean {
                 if (searchToken.get() != token) return false
                 if (sr == null) return false
@@ -283,13 +330,18 @@ fun AchourSearchSheet(
                 }
                 val loc = sr.location ?: return true
                 if (sr.objectType == ObjectType.FAVORITE) return true // Saved places shown first above
-                if (collected.size >= 25) return true
+                if (collected.size >= 60) return true
 
-                val title = sr.localeName?.takeIf { it.isNotBlank() } ?: return true
+                val title = AchourAddressSearchHelper.buildDisplayTitle(
+                    rawName = sr.localeName,
+                    streetName = sr.addressName,
+                    relatedObjectName = sr.localeRelatedObjectName
+                ).ifBlank { return true }
+                val cityVal = sr.cityName?.takeIf { it.isNotBlank() }
                 val subtitle = listOfNotNull(
-                    sr.cityName?.takeIf { it.isNotBlank() && it != title },
-                    sr.addressName?.takeIf { it.isNotBlank() && it != title },
-                    sr.localeRelatedObjectName?.takeIf { it.isNotBlank() && it != title }
+                    sr.addressName?.takeIf { it.isNotBlank() && !title.contains(it, ignoreCase = true) },
+                    cityVal?.takeIf { it != title },
+                    sr.localeRelatedObjectName?.takeIf { it.isNotBlank() && it != title && it != cityVal }
                 ).distinct().joinToString(" · ")
 
                 val isConfirmedAddressOrPoi = when (sr.objectType) {
@@ -318,28 +370,42 @@ fun AchourSearchSheet(
                     else -> PointDescription.POINT_TYPE_LOCATION
                 }
 
+                val dist = MapUtils.getDistance(refCenter.latitude, refCenter.longitude, loc.latitude, loc.longitude)
+                val score = AchourAddressSearchHelper.scoreCandidate(
+                    parsed = parsed,
+                    title = title,
+                    subtitle = subtitle,
+                    cityName = cityVal,
+                    isHouseObject = sr.objectType == ObjectType.HOUSE,
+                    isStreetObject = sr.objectType == ObjectType.STREET,
+                    isSavedPlace = false,
+                    distanceMeters = dist
+                )
+
+                val candidate = AchourSearchEntry(
+                    id = "osm|${collected.size}|${loc.latitude}|${loc.longitude}",
+                    title = title,
+                    subtitle = subtitle,
+                    lat = loc.latitude,
+                    lon = loc.longitude,
+                    source = if (isConfirmedAddressOrPoi) {
+                        SearchEntrySource.OSMAND_OFFLINE_CONFIRMED
+                    } else {
+                        SearchEntrySource.OSMAND_OFFLINE_OTHER
+                    },
+                    pointType = ptType,
+                    distanceMeters = dist,
+                    zoomHint = zoom,
+                    cityName = cityVal,
+                    relevanceScore = score
+                )
+
                 val snapshot: List<AchourSearchEntry>? = synchronized(collected) {
-                    if (collected.size >= 25) {
+                    if (collected.size >= 60) {
                         null
-                    } else if (collected.none { it.title == title && kotlin.math.abs(it.lat - loc.latitude) < 0.0003 }) {
-                        collected.add(
-                            AchourSearchEntry(
-                                id = "osm|${collected.size}|${loc.latitude}|${loc.longitude}",
-                                title = title,
-                                subtitle = subtitle,
-                                lat = loc.latitude,
-                                lon = loc.longitude,
-                                source = if (isConfirmedAddressOrPoi) {
-                                    SearchEntrySource.OSMAND_OFFLINE_CONFIRMED
-                                } else {
-                                    SearchEntrySource.OSMAND_OFFLINE_OTHER
-                                },
-                                pointType = ptType,
-                                distanceMeters = MapUtils.getDistance(refCenter.latitude, refCenter.longitude, loc.latitude, loc.longitude),
-                                zoomHint = zoom
-                            )
-                        )
-                        collected.toList()
+                    } else if (collected.none { it.title == title && kotlin.math.abs(it.lat - loc.latitude) < 0.0003 && kotlin.math.abs(it.lon - loc.longitude) < 0.0003 }) {
+                        collected.add(candidate)
+                        rankAndFilter(collected)
                     } else {
                         null
                     }
@@ -369,7 +435,7 @@ fun AchourSearchSheet(
         }
     }
 
-    LaunchedEffect(query) {
+    LaunchedEffect(query, cityFilter) {
         if (query.trim().length < 2) {
             searchToken.incrementAndGet()
             isSearching = false
@@ -378,12 +444,13 @@ fun AchourSearchSheet(
             return@LaunchedEffect
         }
         delay(260L)
-        executeSearch(query)
+        executeSearch(query, cityFilter)
     }
 
     fun recordHistory(entry: AchourSearchEntry) {
         if (entry.source == SearchEntrySource.SAVED_PLACE || entry.source == SearchEntrySource.HISTORY) return
-        val pd = PointDescription(entry.pointType, entry.title)
+        val fullAddress = AchourAddressSearchHelper.buildFullAddress(entry.title, entry.subtitle)
+        val pd = PointDescription(entry.pointType, fullAddress)
         try {
             app.searchHistoryHelper.addNewItemToHistory(entry.lat, entry.lon, pd, HistorySource.SEARCH)
             dataVersion += 1
@@ -401,7 +468,8 @@ fun AchourSearchSheet(
     fun startNavigationTo(entry: AchourSearchEntry) {
         recordHistory(entry)
         val latLon = LatLon(entry.lat, entry.lon)
-        val pd = PointDescription(entry.pointType, entry.title)
+        val fullAddress = AchourAddressSearchHelper.buildFullAddress(entry.title, entry.subtitle)
+        val pd = PointDescription(entry.pointType, fullAddress)
         AchourRoutePlanner.openRoutePreview(mapEngine, latLon, pd)
         onRouteOpened()
         onDismiss()
@@ -511,6 +579,79 @@ fun AchourSearchSheet(
                             .background(SearchBlue, CircleShape)
                     ) {
                         Icon(Icons.Default.Mic, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                }
+
+                // Optional City / PLZ scope filter to block unrelated cities with identical street names
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = cityFilter,
+                        onValueChange = {
+                            cityFilter = it
+                            selectedEntry = null
+                        },
+                        singleLine = true,
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.LocationCity,
+                                contentDescription = null,
+                                tint = if (cityFilter.isNotBlank()) SearchGreen else SearchMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            if (cityFilter.isNotEmpty()) {
+                                IconButton(onClick = { cityFilter = "" }) {
+                                    Icon(Icons.Default.Clear, contentDescription = null, tint = SearchMuted, modifier = Modifier.size(15.dp))
+                                }
+                            }
+                        },
+                        placeholder = {
+                            Text(
+                                text = when (activeLang) {
+                                    "ar" -> "تصفية بالمدينة أو الرمز البريدي (اختياري)"
+                                    "de" -> "Stadt oder PLZ filtern (optional)"
+                                    "tr" -> "Şehir veya posta kodu filtresi (isteğe bağlı)"
+                                    else -> "Filter by city or postal code (optional)"
+                                },
+                                color = SearchMuted,
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = SearchGreen,
+                            unfocusedBorderColor = SearchBorder,
+                            focusedTextColor = SearchText,
+                            unfocusedTextColor = SearchText,
+                            cursorColor = SearchGreen,
+                            focusedContainerColor = SearchCard,
+                            unfocusedContainerColor = SearchCard
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (parsedQuery.hasCityConstraint && cityFilter.isBlank()) {
+                        val detectedLabel = listOfNotNull(parsedQuery.postalCode, parsedQuery.city).joinToString(" ")
+                        Surface(
+                            color = Color(0xFF0E3A2F),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, SearchGreen.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = detectedLabel,
+                                color = SearchGreen,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
 
@@ -867,23 +1008,25 @@ fun AchourSearchSheet(
 
     entryToSave?.let { entry ->
         val existingFav = entry.favouritePoint
+        val fullAddress = AchourAddressSearchHelper.buildFullAddress(entry.title, entry.subtitle)
         AchourPlaceEditorDialog(
             activeLang = activeLang,
             isEditing = existingFav != null,
             initialName = existingFav?.name.orEmpty().ifBlank { entry.title },
-            initialAddress = existingFav?.address.orEmpty().ifBlank { entry.subtitle },
+            initialAddress = existingFav?.address.orEmpty().ifBlank { fullAddress },
             initialCategory = existingFav?.category.orEmpty(),
             initialIconName = existingFav?.iconName.orEmpty().ifBlank { "special_star" },
             latitude = entry.lat,
             longitude = entry.lon,
             onDismiss = { entryToSave = null },
             onSave = { name, address, category, iconName ->
+                val savedAddress = address.trim().ifBlank { fullAddress }
                 if (existingFav != null) {
                     existingFav.setIconIdFromName(iconName)
-                    app.favoritesHelper.editFavouriteName(existingFav, name, category, existingFav.description.orEmpty(), address)
+                    app.favoritesHelper.editFavouriteName(existingFav, name, category, existingFav.description.orEmpty(), savedAddress)
                 } else {
                     val fp = FavouritePoint(entry.lat, entry.lon, name, category)
-                    fp.address = address
+                    fp.address = savedAddress
                     fp.setIconIdFromName(iconName)
                     app.favoritesHelper.addFavourite(fp)
                 }

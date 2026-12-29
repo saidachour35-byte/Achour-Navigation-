@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.appcompat.app.AppCompatActivity
+import com.achour.navigation.AchourVoiceHelper
 import com.achour.navigation.engine.AchourMapEngine
 import kotlinx.coroutines.delay
 import net.osmand.data.ValueHolder
@@ -125,8 +126,8 @@ private fun readNavSnapshot(app: OsmandApplication, activeLang: String): NavSnap
         else -> 3.6f to "km/h"
     }
     val loc = app.locationProvider.lastKnownLocation
-    val currentSpeed = if (loc != null && loc.hasSpeed() && loc.speed >= 0f) {
-        (loc.speed * speedFactor).roundToInt()
+    val currentSpeed = if (loc != null) {
+        if (loc.hasSpeed() && loc.speed >= 0f) (loc.speed * speedFactor).roundToInt() else 0
     } else null
     val rawMaxSpeed = if (isFollowing && isReady) {
         runCatching {
@@ -182,18 +183,22 @@ fun AchourNavigationOverlay(
     val config = LocalConfiguration.current
     val isLandscapeCompact = config.orientation == Configuration.ORIENTATION_LANDSCAPE || config.screenHeightDp < 540
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    val showSpeedo = remember(refreshTick) { AchourPreferences.isShowSpeedometer(app) }
-    val showSpeedLimit = remember(refreshTick) { AchourPreferences.isShowSpeedLimit(app) }
-    val showStreet = remember(refreshTick) { AchourPreferences.isShowCurrentStreet(app) }
-    val showEtaBar = remember(refreshTick) { AchourPreferences.isShowEtaBar(app) }
+    val prefsVersion = AchourPreferences.getVersion(app)
+    val showSpeedo = remember(refreshTick, prefsVersion) { AchourPreferences.isShowSpeedometer(app) }
+    val showSpeedLimit = remember(refreshTick, prefsVersion) { AchourPreferences.isShowSpeedLimit(app) }
+    val showStreet = remember(refreshTick, prefsVersion) { AchourPreferences.isShowCurrentStreet(app) }
+    val showEtaBar = remember(refreshTick, prefsVersion) { AchourPreferences.isShowEtaBar(app) }
     val uiColors = AchourPreferences.resolveColors(app, isSystemInDarkTheme())
-    val uiScale = remember(refreshTick) { AchourPreferences.getUiTextScale(app) }
+    val uiScale = remember(refreshTick, prefsVersion) { AchourPreferences.getUiTextScale(app) }
 
     var routeEventTick by remember { mutableIntStateOf(0) }
     var previousRouteMetrics by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var currentRouteMetrics by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var optionsExpanded by remember { mutableStateOf(false) }
     var showStopConfirm by remember { mutableStateOf(false) }
+    var isVoiceMuted by remember(refreshTick) { mutableStateOf(AchourVoiceHelper.isGuidanceMuted(app)) }
+    var voiceVolume by remember(refreshTick) { mutableFloatStateOf(AchourVoiceHelper.getGuidanceVolume(app)) }
+    var showVolumeSlider by remember { mutableStateOf(false) }
 
     // Listen to real OsmAnd route lifecycle callbacks (zero heavy idle polling)
     DisposableEffect(app) {
@@ -420,90 +425,178 @@ fun AchourNavigationOverlay(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            horizontal = 14.dp,
-                            vertical = if (isLandscapeCompact) 8.dp else 11.dp
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // ETA
-                    MetricBlock(
-                        value = AchourRoutePlanner.formatEta(snap.leftTimeSec),
-                        label = when (activeLang) {
-                            "ar" -> "الوصول"
-                            "de" -> "Ankunft"
-                            "tr" -> "Varış"
-                            else -> "ETA"
-                        },
-                        valueColor = NavGreenLight,
-                        modifier = Modifier.weight(1f)
-                    )
-                    // Remaining Duration
-                    MetricBlock(
-                        value = AchourRoutePlanner.formatDuration(snap.leftTimeSec, activeLang),
-                        label = when (activeLang) {
-                            "ar" -> "المتبقي"
-                            "de" -> "Dauer"
-                            "tr" -> "Süre"
-                            else -> "Time"
-                        },
-                        valueColor = uiColors.text,
-                        modifier = Modifier.weight(1f)
-                    )
-                    // Remaining Distance
-                    MetricBlock(
-                        value = achourFormatDistance(snap.leftDistanceMeters.toDouble()).ifBlank { "--" },
-                        label = when (activeLang) {
-                            "ar" -> "المسافة"
-                            "de" -> "Distanz"
-                            "tr" -> "Mesafe"
-                            else -> "Dist"
-                        },
-                        valueColor = uiColors.accent,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    // Manual Recalculate button
-                    IconButton(
-                        onClick = {
-                            mapEngine.recalculateRoute()
-                            routeEventTick += 1
-                        },
-                        modifier = Modifier
-                            .size(if (isLandscapeCompact) 38.dp else 42.dp)
-                            .background(uiColors.card, CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = null,
-                            tint = uiColors.accent,
-                            modifier = Modifier.size(20.dp)
-                        )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (showVolumeSlider) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isVoiceMuted || voiceVolume <= 0.01f) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                contentDescription = null,
+                                tint = uiColors.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = when (activeLang) {
+                                    "ar" -> "صوت الإرشاد"
+                                    "de" -> "Ansage"
+                                    "tr" -> "Ses"
+                                    else -> "Voice"
+                                },
+                                color = uiColors.text,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Slider(
+                                value = if (isVoiceMuted) 0f else voiceVolume,
+                                onValueChange = { v ->
+                                    voiceVolume = v
+                                    AchourVoiceHelper.saveGuidanceVolume(app, v)
+                                    val shouldMute = v <= 0.01f
+                                    if (isVoiceMuted != shouldMute) {
+                                        isVoiceMuted = shouldMute
+                                        AchourVoiceHelper.setGuidanceMuted(app, shouldMute)
+                                    }
+                                },
+                                valueRange = 0f..1f,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${((if (isVoiceMuted) 0f else voiceVolume) * 100).roundToInt()}%",
+                                color = uiColors.accent,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
 
-                    // Stop Navigation button
-                    Button(
-                        onClick = { showStopConfirm = true },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = NavRed),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = 14.dp,
+                                vertical = if (isLandscapeCompact) 8.dp else 11.dp
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = when (activeLang) {
-                                "ar" -> "إيقاف"
-                                "de" -> "Stopp"
-                                "tr" -> "Durdur"
-                                else -> "Stop"
+                        // ETA
+                        MetricBlock(
+                            value = AchourRoutePlanner.formatEta(snap.leftTimeSec),
+                            label = when (activeLang) {
+                                "ar" -> "الوصول"
+                                "de" -> "Ankunft"
+                                "tr" -> "Varış"
+                                else -> "ETA"
                             },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            valueColor = NavGreenLight,
+                            modifier = Modifier.weight(1f)
                         )
+                        // Remaining Duration
+                        MetricBlock(
+                            value = AchourRoutePlanner.formatDuration(snap.leftTimeSec, activeLang),
+                            label = when (activeLang) {
+                                "ar" -> "المتبقي"
+                                "de" -> "Dauer"
+                                "tr" -> "Süre"
+                                else -> "Time"
+                            },
+                            valueColor = uiColors.text,
+                            modifier = Modifier.weight(1f)
+                        )
+                        // Remaining Distance
+                        MetricBlock(
+                            value = achourFormatDistance(snap.leftDistanceMeters.toDouble()).ifBlank { "--" },
+                            label = when (activeLang) {
+                                "ar" -> "المسافة"
+                                "de" -> "Distanz"
+                                "tr" -> "Mesafe"
+                                else -> "Dist"
+                            },
+                            valueColor = uiColors.accent,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        // Independent Guidance Volume slider toggle
+                        IconButton(
+                            onClick = { showVolumeSlider = !showVolumeSlider },
+                            modifier = Modifier
+                                .size(if (isLandscapeCompact) 36.dp else 40.dp)
+                                .background(if (showVolumeSlider) uiColors.primary else uiColors.card, CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = null,
+                                tint = if (showVolumeSlider) Color.White else uiColors.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        // Independent Guidance Mute / Unmute toggle
+                        IconButton(
+                            onClick = {
+                                val nextMuted = !isVoiceMuted
+                                isVoiceMuted = nextMuted
+                                AchourVoiceHelper.setGuidanceMuted(app, nextMuted)
+                                if (!nextMuted && voiceVolume <= 0.05f) {
+                                    voiceVolume = 0.7f
+                                    AchourVoiceHelper.saveGuidanceVolume(app, 0.7f)
+                                }
+                            },
+                            modifier = Modifier
+                                .size(if (isLandscapeCompact) 36.dp else 40.dp)
+                                .background(if (isVoiceMuted) Color(0xFF7F1D1D) else uiColors.card, CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = if (isVoiceMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                contentDescription = null,
+                                tint = if (isVoiceMuted) Color(0xFFFCA5A5) else uiColors.accent,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+
+                        // Manual Recalculate button
+                        IconButton(
+                            onClick = {
+                                mapEngine.recalculateRoute()
+                                routeEventTick += 1
+                            },
+                            modifier = Modifier
+                                .size(if (isLandscapeCompact) 36.dp else 40.dp)
+                                .background(uiColors.card, CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                tint = uiColors.accent,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+
+                        // Stop Navigation button
+                        Button(
+                            onClick = { showStopConfirm = true },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = NavRed),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = when (activeLang) {
+                                    "ar" -> "إيقاف"
+                                    "de" -> "Stopp"
+                                    "tr" -> "Durdur"
+                                    else -> "Stop"
+                                },
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             } else {

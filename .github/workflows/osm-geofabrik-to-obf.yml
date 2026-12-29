@@ -1,0 +1,257 @@
+name: Convert Geofabrik OpenStreetMap PBF to OsmAnd OBF
+
+on:
+  workflow_dispatch:
+    inputs:
+      region_id:
+        description: "Geofabrik region id (e.g. europe/germany/nordrhein-westfalen or europe/germany)"
+        required: true
+        default: "europe/germany/nordrhein-westfalen"
+        type: string
+      release_tag:
+        description: "GitHub Release tag hosting converted .obf files and achour-osm-catalog.json"
+        required: true
+        default: "osm-obf-latest"
+        type: string
+      use_incremental_diff:
+        description: "Update cached .osm.pbf incrementally via Geofabrik .osc.gz diffs when available"
+        required: false
+        default: true
+        type: boolean
+  schedule:
+    # Weekly refresh for Nordrhein-Westfalen (NRW) every Sunday at 03:00 UTC.
+    - cron: "0 3 * * 0"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: osm-obf-${{ github.event.inputs.region_id || 'europe/germany/nordrhein-westfalen' }}
+  cancel-in-progress: false
+
+jobs:
+  convert-pbf-to-obf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      REGION_ID: ${{ github.event.inputs.region_id || 'europe/germany/nordrhein-westfalen' }}
+      RELEASE_TAG: ${{ github.event.inputs.release_tag || 'osm-obf-latest' }}
+      USE_INCREMENTAL: ${{ github.event.inputs.use_incremental_diff || 'true' }}
+      OSMAND_MAP_CREATOR_URL: "https://download.osmand.net/latest-night-build/OsmAndMapCreator-main.zip"
+      OSMAND_RENDERING_TYPES_URL: "https://raw.githubusercontent.com/osmandapp/OsmAnd-resources/master/obf_creation/rendering_types.xml"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install system tools (osmium, pyosmium, aria2, unzip)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends osmium-tool pyosmium aria2 unzip curl jq
+
+      - name: Resolve Geofabrik region URLs and safe filenames
+        id: meta
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://download.geofabrik.de/index-v1-nogeom.json" -o geofabrik_index.json
+          PROPS=$(jq -c --arg id "$REGION_ID" '.features[] | select(.properties.id == $id) | .properties' geofabrik_index.json | head -n1)
+          if [ -z "$PROPS" ]; then
+            echo "ERROR: Region '$REGION_ID' not found in Geofabrik index-v1-nogeom.json" >&2
+            exit 1
+          fi
+          NAME=$(echo "$PROPS" | jq -r '.name')
+          PARENT=$(echo "$PROPS" | jq -r '.parent // ""')
+          PBF_URL=$(echo "$PROPS" | jq -r '.urls.pbf // ""')
+          UPDATES_URL=$(echo "$PROPS" | jq -r '.urls.updates // ""')
+          if [ -z "$PBF_URL" ]; then
+            echo "ERROR: Region '$REGION_ID' does not expose a .osm.pbf download URL." >&2
+            exit 1
+          fi
+          SAFE_SLUG=$(echo "$REGION_ID" | tr '/' '_' | tr -c 'a-zA-Z0-9._-' '_')
+          SAFE_SLUG="${SAFE_SLUG%_}"
+          OBF_NAME="${SAFE_SLUG}.osm_gf.obf"
+          {
+            echo "name=$NAME"
+            echo "parent=$PARENT"
+            echo "pbf_url=$PBF_URL"
+            echo "updates_url=$UPDATES_URL"
+            echo "safe_slug=$SAFE_SLUG"
+            echo "obf_name=$OBF_NAME"
+          } >> "$GITHUB_OUTPUT"
+          echo "Resolved $REGION_ID -> $NAME ($PBF_URL)"
+
+      - name: Restore cached .osm.pbf for incremental diff updates
+        id: pbf_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: work/pbf_cache
+          key: osm-pbf-${{ steps.meta.outputs.safe_slug }}-${{ github.run_id }}
+          restore-keys: |
+            osm-pbf-${{ steps.meta.outputs.safe_slug }}-
+
+      - name: Download or incrementally update Geofabrik .osm.pbf
+        id: fetch_pbf
+        run: |
+          set -euo pipefail
+          mkdir -p work/pbf_cache work/pbf_in work/obf_out
+          CACHED_PBF="work/pbf_cache/${{ steps.meta.outputs.safe_slug }}.osm.pbf"
+          UPDATED_PBF="work/pbf_in/${{ steps.meta.outputs.safe_slug }}.osm.pbf"
+          USED_DIFF="false"
+
+          if [ "$USE_INCREMENTAL" = "true" ] && [ -f "$CACHED_PBF" ] && [ -n "${{ steps.meta.outputs.updates_url }}" ]; then
+            echo "Attempting incremental .osc.gz update via pyosmium-up-to-date..."
+            if pyosmium-up-to-date --server "${{ steps.meta.outputs.updates_url }}" --outfile "${CACHED_PBF}.new" -v "$CACHED_PBF"; then
+              mv "${CACHED_PBF}.new" "$CACHED_PBF"
+              USED_DIFF="true"
+            else
+              echo "Incremental diff failed or too old; falling back to full PBF download."
+              rm -f "${CACHED_PBF}.new"
+            fi
+          fi
+
+          if [ "$USED_DIFF" != "true" ] || [ ! -f "$CACHED_PBF" ]; then
+            echo "Downloading full Geofabrik extract: ${{ steps.meta.outputs.pbf_url }}"
+            aria2c -x 4 -s 4 -c --file-allocation=none -d work/pbf_cache -o "${{ steps.meta.outputs.safe_slug }}.osm.pbf" "${{ steps.meta.outputs.pbf_url }}"
+          fi
+
+          cp -f "$CACHED_PBF" "$UPDATED_PBF"
+          OSM_DATE=$(osmium fileinfo -g header.option.osmosis_replication_timestamp "$UPDATED_PBF" 2>/dev/null || true)
+          if [ -z "$OSM_DATE" ]; then
+            OSM_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          fi
+          echo "osm_data_date=$OSM_DATE" >> "$GITHUB_OUTPUT"
+          echo "used_incremental=$USED_DIFF" >> "$GITHUB_OUTPUT"
+          ls -lh "$UPDATED_PBF"
+
+      - name: Save updated .osm.pbf cache (if <= 6 GB)
+        if: ${{ !failure() }}
+        run: |
+          PBF_SIZE=$(stat -c%s "work/pbf_cache/${{ steps.meta.outputs.safe_slug }}.osm.pbf" 2>/dev/null || echo 0)
+          echo "PBF size bytes: $PBF_SIZE"
+          # Note: GitHub Actions cache has a 10 GB total repo limit; skip caching huge whole-country extracts (>6 GB).
+          if [ "$PBF_SIZE" -le 6442450944 ]; then
+            echo "SHOULD_CACHE=true" >> "$GITHUB_ENV"
+          else
+            echo "SHOULD_CACHE=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Persist .osm.pbf cache for future incremental updates
+        if: env.SHOULD_CACHE == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: work/pbf_cache
+          key: osm-pbf-${{ steps.meta.outputs.safe_slug }}-${{ github.run_id }}
+
+      - name: Download official OsmAndMapCreator and rendering_types.xml
+        run: |
+          set -euo pipefail
+          mkdir -p work/creator work/tmp
+          curl -fsSL "$OSMAND_MAP_CREATOR_URL" -o work/OsmAndMapCreator.zip
+          unzip -q work/OsmAndMapCreator.zip -d work/creator
+          curl -fsSL "$OSMAND_RENDERING_TYPES_URL" -o work/creator/rendering_types.xml
+
+      - name: Configure IndexBatchCreator (full streets, 3D buildings, bridges, tunnels, water, forests, routing, address)
+        run: |
+          set -euo pipefail
+          cat > work/batch.xml <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <batch_process>
+            <process_attributes
+              mapZooms=""
+              renderingTypesFile="$(pwd)/work/creator/rendering_types.xml"
+              zoomWaySmoothness=""
+              osmDbDialect="sqlite"
+              mapDbDialect="sqlite"/>
+            <process
+              directory_for_osm_files="$(pwd)/work/pbf_in"
+              directory_for_index_files="$(pwd)/work/obf_out"
+              directory_for_generation="$(pwd)/work/tmp"
+              skipExistingIndexesAt=""
+              indexPOI="true"
+              indexRouting="true"
+              indexMap="true"
+              indexTransport="true"
+              indexAddress="true"
+              name="${{ steps.meta.outputs.safe_slug }}.osm_gf">
+            </process>
+          </batch_process>
+          EOF
+          cat work/batch.xml
+
+      - name: Convert .osm.pbf to OsmAnd .obf via OsmAndMapCreator
+        run: |
+          set -euo pipefail
+          TOTAL_MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+          JAVA_XMX=$(( TOTAL_MEM_MB - 1536 ))
+          if [ "$JAVA_XMX" -lt 2048 ]; then
+            JAVA_XMX=2048
+          fi
+          echo "Running OsmAndMapCreator IndexBatchCreator with -Xmx${JAVA_XMX}m"
+          java -Djava.util.logging.config.file=work/creator/logging.properties \
+            -Xmx"${JAVA_XMX}m" \
+            -cp "work/creator/OsmAndMapCreator.jar:work/creator/lib/OsmAnd-core.jar:work/creator/lib/*.jar" \
+            net.osmand.util.IndexBatchCreator work/batch.xml
+
+          GENERATED=$(find work/obf_out -maxdepth 1 -name "*.obf" | head -n1)
+          if [ -z "$GENERATED" ]; then
+            echo "ERROR: OsmAndMapCreator did not emit an .obf file." >&2
+            ls -la work/obf_out
+            exit 1
+          fi
+          TARGET="work/obf_out/${{ steps.meta.outputs.obf_name }}"
+          if [ "$GENERATED" != "$TARGET" ]; then
+            mv "$GENERATED" "$TARGET"
+          fi
+          ls -lh "$TARGET"
+
+      - name: Fetch existing achour-osm-catalog.json from Release (if present) and update it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/release
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release download "$RELEASE_TAG" --pattern "achour-osm-catalog.json" --dir work/release || true
+          fi
+          OBF_URL="https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${{ steps.meta.outputs.obf_name }}"
+          python3 osmand-prep/scripts/build_osm_catalog.py \
+            --catalog work/release/achour-osm-catalog.json \
+            --region-id "$REGION_ID" \
+            --obf-file "work/obf_out/${{ steps.meta.outputs.obf_name }}" \
+            --obf-url "$OBF_URL" \
+            --name "${{ steps.meta.outputs.name }}" \
+            --parent "${{ steps.meta.outputs.parent }}" \
+            --pbf-url "${{ steps.meta.outputs.pbf_url }}" \
+            --updates-url "${{ steps.meta.outputs.updates_url }}" \
+            --osm-data-date "${{ steps.fetch_pbf.outputs.osm_data_date }}" \
+            --skip-network
+          cat work/release/achour-osm-catalog.json
+
+      - name: Publish .obf and achour-osm-catalog.json to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --title "OpenStreetMap (Geofabrik) OBF Maps" \
+              --notes "Compiled OsmAnd-compatible .obf maps converted from Geofabrik OpenStreetMap extracts via OsmAndMapCreator. Data: © OpenStreetMap contributors (ODbL)." \
+              --latest=false
+          fi
+          gh release upload "$RELEASE_TAG" \
+            "work/obf_out/${{ steps.meta.outputs.obf_name }}" \
+            "work/release/achour-osm-catalog.json" \
+            --clobber
+          echo "Catalog URL for Achour Navigation Settings:"
+          echo "https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/achour-osm-catalog.json"

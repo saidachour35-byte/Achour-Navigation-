@@ -25,8 +25,8 @@ export default function App() {
     },
     {
       icon: Layers,
-      title: 'Verified Satellite & StVO Safety',
-      desc: 'AchourSatelliteManager (MapLayers.updateMapSource + .sqlitedb cache) & GermanStVOCompliance (§ 23 Abs. 1c).',
+      title: 'Map Layers & StVO Safety',
+      desc: 'Native map styling, offline layers & German StVO Compliance (§ 23 Abs. 1c).',
     },
   ];
 

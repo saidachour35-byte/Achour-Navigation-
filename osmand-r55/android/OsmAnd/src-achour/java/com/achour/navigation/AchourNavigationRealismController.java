@@ -9,6 +9,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.achour.navigation.safety.GermanStVOCompliance;
+import com.achour.navigation.ui.AchourPreferences;
 
 import net.osmand.Location;
 import net.osmand.PlatformUtil;
@@ -178,7 +179,15 @@ public final class AchourNavigationRealismController
 					return;
 				}
 				ApplicationMode mode = settings.getApplicationMode();
-				int configuredAngle = settings.AUTO_ZOOM_3D_ANGLE.getModeValue(mode);
+				Boolean userEnable3d = AchourPreferences.INSTANCE.getUserEnable3D(app);
+				boolean enable3d = userEnable3d != null ? userEnable3d : settings.ENABLE_3D_MAPS.getModeValue(mode);
+				if (!enable3d) {
+					return;
+				}
+				int configuredAngle = Math.round(AchourPreferences.INSTANCE.getUserTiltAngle(app));
+				if (configuredAngle >= 85) {
+					configuredAngle = settings.AUTO_ZOOM_3D_ANGLE.getModeValue(mode);
+				}
 				int targetTilt = Math.max(MIN_DRIVING_TILT_DEG, Math.min(MAX_DRIVING_TILT_DEG, configuredAngle));
 				// Leaving DEFAULT_ELEVATION_ANGLE (90 deg flat) also activates OsmAnd's
 				// continuous AUTO_ZOOM_3D_ANGLE tracking in MapViewTrackingUtilities.
@@ -229,7 +238,10 @@ public final class AchourNavigationRealismController
 			}
 			OsmandSettings settings = app.getSettings();
 			ApplicationMode modeToRestore = previousAppMode != null ? previousAppMode : settings.getApplicationMode();
-			DayNightMode modeValue = previousDayNightMode != null ? previousDayNightMode : DayNightMode.AUTO;
+			DayNightMode userSavedDayNight = AchourPreferences.INSTANCE.getUserDayNightMode(app);
+			DayNightMode modeValue = userSavedDayNight != null
+					? userSavedDayNight
+					: (previousDayNightMode != null ? previousDayNightMode : DayNightMode.AUTO);
 
 			settings.DAYNIGHT_MODE.setModeValue(modeToRestore, modeValue);
 			tunnelNightActive = false;

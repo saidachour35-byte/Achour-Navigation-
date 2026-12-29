@@ -218,17 +218,34 @@ public class JsTtsCommandPlayer extends CommandPlayer {
 			log.debug("ttsRequests=" + ttsRequests);
 			params.put(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "" + System.currentTimeMillis());
 			if (AudioFocusHelperImpl.playbackAuthorized) {
+				boolean achourMuted = false;
+				float achourVolume = 1.0f;
 				try {
-					Class.forName("com.achour.navigation.AchourVoiceHelper")
-							.getMethod("ensureActiveVoice", OsmandApplication.class, TextToSpeech.class)
+					Class<?> helper = Class.forName("com.achour.navigation.AchourVoiceHelper");
+					helper.getMethod("ensureActiveVoice", OsmandApplication.class, TextToSpeech.class)
 							.invoke(null, app, mTts);
+					if (app != null) {
+						Object mutedObj = helper.getMethod("isGuidanceMuted", android.content.Context.class).invoke(null, app);
+						if (mutedObj instanceof Boolean) {
+							achourMuted = (Boolean) mutedObj;
+						}
+						Object volObj = helper.getMethod("getGuidanceVolume", android.content.Context.class).invoke(null, app);
+						if (volObj instanceof Float) {
+							achourVolume = Math.max(0.0f, Math.min(1.0f, (Float) volObj));
+						}
+					}
 				} catch (ClassNotFoundException ignored) {
 				} catch (Throwable t) {
-					log.warn("AchourVoiceHelper.ensureActiveVoice failed", t);
+					log.warn("AchourVoiceHelper audio integration failed", t);
 				}
-				if (mTts.speak(bld.toString(), TextToSpeech.QUEUE_ADD, params) == TextToSpeech.ERROR) {
-					// Not queued (the engine is unbound or died), so no completion callback will come
+				if (achourMuted || achourVolume <= 0.001f) {
 					stop();
+				} else {
+					params.put(TextToSpeech.Engine.KEY_PARAM_VOLUME, String.format(Locale.US, "%.2f", achourVolume));
+					if (mTts.speak(bld.toString(), TextToSpeech.QUEUE_ADD, params) == TextToSpeech.ERROR) {
+						// Not queued (the engine is unbound or died), so no completion callback will come
+						stop();
+					}
 				}
 			} else {
 				stop();

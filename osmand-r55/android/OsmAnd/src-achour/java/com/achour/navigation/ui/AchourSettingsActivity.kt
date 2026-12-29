@@ -39,9 +39,15 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.os.LocaleListCompat
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import com.achour.navigation.AchourBootstrap
 import com.achour.navigation.AchourVoiceHelper
 import com.achour.navigation.cars.AchourCarModels
+import com.achour.navigation.maps.AchourMapSource
+import com.achour.navigation.maps.AchourMapSourceManager
+import com.achour.navigation.safety.GermanStVOCompliance
 import net.osmand.plus.OsmandApplication
 import net.osmand.plus.R
 import net.osmand.plus.helpers.SupportedLocale
@@ -126,6 +132,9 @@ class AchourSettingsActivity : AppCompatActivity() {
                         onOpenOfflineMaps = {
                             startActivity(Intent(this, AchourOfflineMapsActivity::class.java))
                         },
+                        onOpenOsmMaps = {
+                            startActivity(Intent(this, AchourOsmMapsActivity::class.java))
+                        },
                         onOpenVoiceSettings = {
                             val intent = Intent(this, AchourVoiceSettingsActivity::class.java)
                             intent.putExtra("lang", activeLang)
@@ -170,6 +179,7 @@ private fun AchourSettingsRoot(
     onUiChanged: () -> Unit,
     onApplyLanguage: (String) -> Unit,
     onOpenOfflineMaps: () -> Unit,
+    onOpenOsmMaps: () -> Unit,
     onOpenVoiceSettings: () -> Unit,
     onOpenCarGarage: () -> Unit,
     onExit: () -> Unit
@@ -260,10 +270,17 @@ private fun AchourSettingsRoot(
                             AchourRoutePlanner.modeLabel(activeMode, lang),
                             colors, textScale) { section = AchourSettingsSection.NAVIGATION }
 
+                        val activeMapSource = remember(section) { AchourMapSourceManager.getActiveSource(app) }
+                        val osmBytes = remember(section) { AchourMapSourceManager.getSourceStorageBytes(app, AchourMapSource.OPENSTREETMAP) }
                         HubRow(Icons.Default.CloudDownload, colors.accent,
-                            t(lang, "الخرائط دون إنترنت", "Offline-Karten", "Çevrimdışı Haritalar", "Offline Maps"),
+                            t(lang, "الخرائط دون إنترنت (OsmAnd)", "Offline-Karten (OsmAnd)", "Çevrimdışı Haritalar (OsmAnd)", "Offline Maps (OsmAnd)"),
                             AchourPreferences.formatBytes(storage.mapsBytes + storage.roadsBytes),
                             colors, textScale) { onOpenOfflineMaps() }
+
+                        HubRow(Icons.Default.Public, if (activeMapSource == AchourMapSource.OPENSTREETMAP) colors.success else colors.accent,
+                            t(lang, "خرائط OpenStreetMap (Geofabrik)", "OpenStreetMap-Karten (Geofabrik)", "OpenStreetMap Haritaları (Geofabrik)", "OpenStreetMap Maps (Geofabrik)"),
+                            (if (activeMapSource == AchourMapSource.OPENSTREETMAP) t(lang, "نشط", "Aktiv", "Aktif", "Active") else t(lang, "احتياطي", "Standby", "Hazır", "Standby")) + " · " + AchourPreferences.formatBytes(osmBytes),
+                            colors, textScale) { onOpenOsmMaps() }
 
                         HubRow(Icons.Default.RecordVoiceOver, colors.success,
                             t(lang, "الصوت والمساعد الصوتي", "Stimmen & Sprachassistent", "Sesler ve Sesli Asistan", "Voices & Voice Assistant"),
@@ -348,36 +365,189 @@ private fun AchourSettingsRoot(
 
                     AchourSettingsSection.MAP_APPEARANCE -> {
                         val mode = settings.applicationMode ?: ApplicationMode.CAR
-                        var enable3d by remember { mutableStateOf(settings.ENABLE_3D_MAPS.getModeValue(mode)) }
-                        var buildings3d by remember { mutableStateOf(settings.ENABLE_3D_MAP_OBJECTS.getModeValue(mode)) }
-                        var buildingDist by remember { mutableIntStateOf(settings.BUILDINGS_3D_VIEW_DISTANCE.getModeValue(mode)) }
-                        var tiltAngle by remember { mutableFloatStateOf(settings.getLastKnownMapElevation(mode).coerceIn(20f, 90f)) }
-                        var rotateMode by remember { mutableIntStateOf(settings.ROTATE_MAP.getModeValue(mode)) }
-                        var dayNight by remember { mutableStateOf(settings.DAYNIGHT_MODE.getModeValue(mode) ?: DayNightMode.AUTO) }
-                        var textScaleMap by remember { mutableFloatStateOf(settings.TEXT_SCALE.getModeValue(mode).coerceIn(0.75f, 1.5f)) }
-                        var density by remember { mutableFloatStateOf(settings.MAP_DENSITY.getModeValue(mode).coerceIn(0.75f, 1.5f)) }
-                        var selectedRenderer by remember { mutableStateOf(settings.RENDERER.getModeValue(mode) ?: RendererRegistry.DEFAULT_RENDER) }
+                        val prefsVersion = AchourPreferences.getVersion(app)
+                        val isOpenGlActive = remember(mode, prefsVersion) {
+                            settings.isOpenGlRendererEnabled && (app.osmandMap?.mapView?.hasMapRenderer() == true)
+                        }
+                        var enable3d by remember(mode, prefsVersion) {
+                            mutableStateOf(AchourPreferences.getUserEnable3D(app) ?: settings.ENABLE_3D_MAPS.getModeValue(mode))
+                        }
+                        var buildings3d by remember(mode, prefsVersion) {
+                            mutableStateOf(AchourPreferences.getUserBuildings3D(app) ?: settings.ENABLE_3D_MAP_OBJECTS.getModeValue(mode))
+                        }
+                        var buildingDist by remember(mode, prefsVersion) {
+                            mutableIntStateOf(settings.BUILDINGS_3D_VIEW_DISTANCE.getModeValue(mode).coerceIn(1, 5))
+                        }
+                        var tiltAngle by remember(mode, prefsVersion) {
+                            mutableFloatStateOf(
+                                if (AchourPreferences.getUserEnable3D(app) != null) {
+                                    AchourPreferences.getUserTiltAngle(app).coerceIn(20f, 90f)
+                                } else {
+                                    settings.getLastKnownMapElevation(mode).coerceIn(20f, 90f)
+                                }
+                            )
+                        }
+                        var rotateMode by remember(mode) { mutableIntStateOf(settings.ROTATE_MAP.getModeValue(mode)) }
+                        var dayNight by remember(mode, prefsVersion) {
+                            mutableStateOf(AchourPreferences.getUserDayNightMode(app) ?: settings.DAYNIGHT_MODE.getModeValue(mode) ?: DayNightMode.AUTO)
+                        }
+                        var textScaleMap by remember(mode) { mutableFloatStateOf(settings.TEXT_SCALE.getModeValue(mode).coerceIn(0.75f, 1.5f)) }
+                        var density by remember(mode) { mutableFloatStateOf(settings.MAP_DENSITY.getModeValue(mode).coerceIn(0.75f, 1.5f)) }
+                        var selectedRenderer by remember(mode, prefsVersion) {
+                            mutableStateOf(
+                                AchourPreferences.getUserRenderer(app)
+                                    ?: settings.RENDERER.getModeValue(mode)
+                                    ?: RendererRegistry.DEFAULT_RENDER
+                            )
+                        }
 
                         val availableRenderers = remember {
                             val reg = app.rendererRegistry
                             (reg.internalRenderers.keys + reg.externalRenderers.keys).distinct().sorted()
                         }
 
+                        var activeMapSource by remember { mutableStateOf(AchourMapSourceManager.getActiveSource(app)) }
+                        var isSwitchingSource by remember { mutableStateOf(false) }
+                        val mainHandler = remember { Handler(Looper.getMainLooper()) }
+                        val osmandSrcBytes = remember(activeMapSource, isSwitchingSource) {
+                            AchourMapSourceManager.getSourceStorageBytes(app, AchourMapSource.OSMAND)
+                        }
+                        val osmSrcBytes = remember(activeMapSource, isSwitchingSource) {
+                            AchourMapSourceManager.getSourceStorageBytes(app, AchourMapSource.OPENSTREETMAP)
+                        }
+
+                        SectionLabel(
+                            t(lang, "مصدر بيانات الخرائط (نفس محرك OsmAnd)", "Kartendatenquelle (gleiche OsmAnd-Engine)", "Harita Veri Kaynağı (aynı OsmAnd motoru)", "Map Data Source (same OsmAnd engine)"),
+                            colors
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChoiceChip(
+                                label = "OsmAnd",
+                                selected = activeMapSource == AchourMapSource.OSMAND,
+                                colors = colors,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (!isSwitchingSource && activeMapSource != AchourMapSource.OSMAND) {
+                                    isSwitchingSource = true
+                                    Thread {
+                                        val res = AchourMapSourceManager.switchSource(app, AchourMapSource.OSMAND)
+                                        mainHandler.post {
+                                            isSwitchingSource = false
+                                            activeMapSource = res.activeSource
+                                            onUiChanged()
+                                            val msg = if (res.success) {
+                                                t(lang,
+                                                    "تم التبديل إلى OsmAnd (${res.activatedCount} خريطة نشطة).",
+                                                    "Zu OsmAnd gewechselt (${res.activatedCount} Karten aktiv).",
+                                                    "OsmAnd kaynağına geçildi (${res.activatedCount} aktif harita).",
+                                                    "Switched to OsmAnd (${res.activatedCount} active maps).")
+                                            } else {
+                                                res.errorMessage ?: t(lang, "فشل تبديل مصدر الخرائط.", "Quellenwechsel fehlgeschlagen.", "Kaynak değiştirilemedi.", "Failed to switch map source.")
+                                            }
+                                            Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }.start()
+                                }
+                            }
+                            ChoiceChip(
+                                label = "OpenStreetMap",
+                                selected = activeMapSource == AchourMapSource.OPENSTREETMAP,
+                                colors = colors,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (!isSwitchingSource && activeMapSource != AchourMapSource.OPENSTREETMAP) {
+                                    isSwitchingSource = true
+                                    Thread {
+                                        val res = AchourMapSourceManager.switchSource(app, AchourMapSource.OPENSTREETMAP)
+                                        mainHandler.post {
+                                            isSwitchingSource = false
+                                            activeMapSource = res.activeSource
+                                            onUiChanged()
+                                            val msg = if (res.success) {
+                                                if (res.activatedCount == 0) {
+                                                    t(lang,
+                                                        "تم تفعيل OpenStreetMap (لا توجد خرائط .obf مثبتة بعد).",
+                                                        "OpenStreetMap aktiviert (noch keine .obf-Karten installiert).",
+                                                        "OpenStreetMap etkinleştirildi (henüz .obf harita yok).",
+                                                        "OpenStreetMap activated (no .obf maps installed yet).")
+                                                } else {
+                                                    t(lang,
+                                                        "تم التبديل إلى OpenStreetMap (${res.activatedCount} خريطة نشطة).",
+                                                        "Zu OpenStreetMap gewechselt (${res.activatedCount} Karten aktiv).",
+                                                        "OpenStreetMap kaynağına geçildi (${res.activatedCount} aktif harita).",
+                                                        "Switched to OpenStreetMap (${res.activatedCount} active maps).")
+                                                }
+                                            } else {
+                                                res.errorMessage ?: t(lang, "فشل تبديل مصدر الخرائط.", "Quellenwechsel fehlgeschlagen.", "Kaynak değiştirilemedi.", "Failed to switch map source.")
+                                            }
+                                            Toast.makeText(app, msg, Toast.LENGTH_LONG).show()
+                                        }
+                                    }.start()
+                                }
+                            }
+                        }
+                        if (isSwitchingSource) {
+                            LinearProgressIndicator(
+                                color = colors.accent,
+                                trackColor = colors.card,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        InfoNote(
+                            t(lang,
+                                "كلا المصدرين يعملان على محرك OsmAnd الحالي نفسه مع عزل كامل دون حذف أي خرائط.\nOsmAnd: ${AchourPreferences.formatBytes(osmandSrcBytes)} · OpenStreetMap: ${AchourPreferences.formatBytes(osmSrcBytes)}",
+                                "Beide Quellen nutzen dieselbe OsmAnd-Engine mit sauberer Trennung (keine Karte wird gelöscht).\nOsmAnd: ${AchourPreferences.formatBytes(osmandSrcBytes)} · OpenStreetMap: ${AchourPreferences.formatBytes(osmSrcBytes)}",
+                                "Her iki kaynak da aynı OsmAnd motorunu kullanır; haritalar silinmeden ayrılır.\nOsmAnd: ${AchourPreferences.formatBytes(osmandSrcBytes)} · OpenStreetMap: ${AchourPreferences.formatBytes(osmSrcBytes)}",
+                                "Both sources share the same OsmAnd engine with isolated folders (no maps deleted).\nOsmAnd: ${AchourPreferences.formatBytes(osmandSrcBytes)} · OpenStreetMap: ${AchourPreferences.formatBytes(osmSrcBytes)}"),
+                            colors
+                        )
+                        HubRow(
+                            Icons.Default.Public,
+                            colors.accent,
+                            t(lang, "إدارة خرائط OpenStreetMap (Geofabrik)", "OpenStreetMap-Karten verwalten (Geofabrik)", "OpenStreetMap Haritalarını Yönet", "Manage OpenStreetMap Maps (Geofabrik)"),
+                            t(lang, "تنزيل وتحديث واستيراد خرائط .obf من Geofabrik", "Geofabrik-.obf herunterladen, aktualisieren & importieren", "Geofabrik .obf indir, güncelle ve içe aktar", "Download, update & import Geofabrik .obf maps"),
+                            colors,
+                            textScale
+                        ) { onOpenOsmMaps() }
+
+                        HorizontalDivider(color = colors.border)
+
+                        InfoNote(
+                            if (isOpenGlActive) {
+                                t(lang,
+                                    "محرك OpenGL ثلاثي الأبعاد نشط حالياً — زاوية الميل والمباني 3D مدعومة.",
+                                    "OpenGL-3D-Engine ist aktiv — Neigung und 3D-Gebäude werden unterstützt.",
+                                    "OpenGL 3D motoru etkin — eğim ve 3D binalar destekleniyor.",
+                                    "OpenGL 3D engine is active — map tilt and 3D buildings are supported.")
+                            } else {
+                                t(lang,
+                                    "الخريطة تعمل حالياً في الوضع ثنائي الأبعاد (2D) أو لم يُفعّل OpenGL بعد. عند تفعيل 3D سيُطلب تفعيل OpenGL وقد يحتاج لإعادة فتح الخريطة.",
+                                    "Die Karte läuft aktuell im 2D-Modus. Beim Aktivieren von 3D wird OpenGL angefordert (evtl. Karte neu öffnen).",
+                                    "Harita şu anda 2D modunda çalışıyor. 3D açıldığında OpenGL istenir (haritayı yeniden açmanız gerekebilir).",
+                                    "Map is currently in 2D mode. Enabling 3D requests OpenGL (reopening the map may be required).")
+                            },
+                            colors
+                        )
+
                         SwitchRow(t(lang, "العرض ثلاثي الأبعاد (3D)", "3D-Kartenansicht", "3D Harita Görünümü", "3D Map View"),
-                            t(lang, "يتطلب نسخة OpenGL من المحرك", "Erfordert OpenGL-Engine", "OpenGL motoru gerektirir", "Requires OpenGL renderer"),
+                            t(lang, "يُحفظ لجميع أوضاع القيادة ويتطلب OpenGL", "Gilt für alle Modi (OpenGL)", "Tüm modlar için kaydedilir (OpenGL)", "Saved for all modes (OpenGL)"),
                             enable3d, colors) { enabled ->
                             enable3d = enabled
-                            settings.ENABLE_3D_MAPS.setModeValue(mode, enabled)
-                            if (!enabled) {
-                                tiltAngle = 90f
-                                settings.setLastKnownMapElevation(mode, 90f)
-                                app.osmandMap?.mapView?.setElevationAngle(90f)
-                            } else if (tiltAngle >= 85f) {
-                                tiltAngle = 40f
-                                settings.setLastKnownMapElevation(mode, 40f)
-                                app.osmandMap?.mapView?.setElevationAngle(40f)
+                            AchourPreferences.setUserEnable3D(app, enabled)
+                            if (enabled && !settings.isOpenGlRendererEnabled) {
+                                settings.setOpenGlRendererEnabled(true)
                             }
-                            app.osmandMap?.refreshMap(false)
+                            val nextTilt = if (!enabled) 90f else if (tiltAngle >= 85f) 40f else tiltAngle
+                            tiltAngle = nextTilt
+                            AchourPreferences.setUserTiltAngle(app, nextTilt)
+                            AchourPreferences.ALL_DRIVING_MODES.forEach { m ->
+                                runCatching { settings.setLastKnownMapElevation(m, nextTilt) }
+                            }
+                            if (enabled && app.osmandMap?.mapView?.hasMapRenderer() != true) {
+                                runCatching { app.osmandMap?.setupRenderingView() }
+                            }
+                            app.osmandMap?.mapView?.setElevationAngle(nextTilt)
+                            app.osmandMap?.refreshMap(true)
                         }
 
                         SliderRow(
@@ -388,7 +558,13 @@ private fun AchourSettingsRoot(
                             colors = colors,
                             onValueChange = { tiltAngle = it },
                             onFinish = {
-                                settings.setLastKnownMapElevation(mode, tiltAngle)
+                                AchourPreferences.setUserTiltAngle(app, tiltAngle)
+                                val isNow3d = tiltAngle < 85f
+                                enable3d = isNow3d
+                                AchourPreferences.setUserEnable3D(app, isNow3d)
+                                AchourPreferences.ALL_DRIVING_MODES.forEach { m ->
+                                    runCatching { settings.setLastKnownMapElevation(m, tiltAngle) }
+                                }
                                 app.osmandMap?.mapView?.setElevationAngle(tiltAngle)
                                 app.osmandMap?.refreshMap(false)
                             }
@@ -398,17 +574,23 @@ private fun AchourSettingsRoot(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             ChoiceChip(t(lang, "الشمال للأعلى", "Nord oben", "Kuzey yukarı", "North up"), rotateMode == OsmandSettings.ROTATE_MAP_NONE, colors, Modifier.weight(1f)) {
                                 rotateMode = OsmandSettings.ROTATE_MAP_NONE
-                                settings.ROTATE_MAP.setModeValue(mode, rotateMode)
+                                AchourPreferences.ALL_DRIVING_MODES.forEach { m ->
+                                    runCatching { settings.ROTATE_MAP.setModeValue(m, rotateMode) }
+                                }
                                 app.osmandMap?.refreshMap(false)
                             }
                             ChoiceChip(t(lang, "مع الحركة", "Fahrtrichtung", "Hareket yönü", "Movement"), rotateMode == OsmandSettings.ROTATE_MAP_BEARING, colors, Modifier.weight(1f)) {
                                 rotateMode = OsmandSettings.ROTATE_MAP_BEARING
-                                settings.ROTATE_MAP.setModeValue(mode, rotateMode)
+                                AchourPreferences.ALL_DRIVING_MODES.forEach { m ->
+                                    runCatching { settings.ROTATE_MAP.setModeValue(m, rotateMode) }
+                                }
                                 app.osmandMap?.refreshMap(false)
                             }
                             ChoiceChip(t(lang, "البوصلة", "Kompass", "Pusula", "Compass"), rotateMode == OsmandSettings.ROTATE_MAP_COMPASS, colors, Modifier.weight(1f)) {
                                 rotateMode = OsmandSettings.ROTATE_MAP_COMPASS
-                                settings.ROTATE_MAP.setModeValue(mode, rotateMode)
+                                AchourPreferences.ALL_DRIVING_MODES.forEach { m ->
+                                    runCatching { settings.ROTATE_MAP.setModeValue(m, rotateMode) }
+                                }
                                 app.osmandMap?.refreshMap(false)
                             }
                         }
@@ -417,7 +599,7 @@ private fun AchourSettingsRoot(
                             t(lang, "تظهر عندما تحتوي خريطة المنطقة على بيانات ارتفاع", "Wenn Kartendaten vorhanden", "Harita verisi varsa görünür", "Shown when map data supports it"),
                             buildings3d, colors) { enabled ->
                             buildings3d = enabled
-                            settings.ENABLE_3D_MAP_OBJECTS.setModeValue(mode, enabled)
+                            AchourPreferences.setUserBuildings3D(app, enabled)
                             app.osmandMap?.refreshMap(true)
                         }
 
@@ -430,7 +612,9 @@ private fun AchourSettingsRoot(
                                 colors = colors,
                                 onValueChange = { buildingDist = it.roundToInt() },
                                 onFinish = {
-                                    settings.BUILDINGS_3D_VIEW_DISTANCE.setModeValue(mode, buildingDist)
+                                    AchourPreferences.ALL_DRIVING_MODES.forEach { m ->
+                                        runCatching { settings.BUILDINGS_3D_VIEW_DISTANCE.setModeValue(m, buildingDist) }
+                                    }
                                     app.osmandMap?.refreshMap(false)
                                 }
                             )
@@ -440,17 +624,17 @@ private fun AchourSettingsRoot(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             ChoiceChip(t(lang, "نهاري", "Tag", "Gündüz", "Day"), dayNight == DayNightMode.DAY, colors, Modifier.weight(1f)) {
                                 dayNight = DayNightMode.DAY
-                                settings.DAYNIGHT_MODE.setModeValue(mode, dayNight)
+                                AchourPreferences.setUserDayNightMode(app, dayNight)
                                 app.osmandMap?.refreshMap(true)
                             }
                             ChoiceChip(t(lang, "ليلي", "Nacht", "Gece", "Night"), dayNight == DayNightMode.NIGHT, colors, Modifier.weight(1f)) {
                                 dayNight = DayNightMode.NIGHT
-                                settings.DAYNIGHT_MODE.setModeValue(mode, dayNight)
+                                AchourPreferences.setUserDayNightMode(app, dayNight)
                                 app.osmandMap?.refreshMap(true)
                             }
                             ChoiceChip(t(lang, "تلقائي", "Auto", "Otomatik", "Auto"), dayNight == DayNightMode.AUTO, colors, Modifier.weight(1f)) {
                                 dayNight = DayNightMode.AUTO
-                                settings.DAYNIGHT_MODE.setModeValue(mode, dayNight)
+                                AchourPreferences.setUserDayNightMode(app, dayNight)
                                 app.osmandMap?.refreshMap(true)
                             }
                         }
@@ -463,7 +647,9 @@ private fun AchourSettingsRoot(
                             colors = colors,
                             onValueChange = { textScaleMap = it },
                             onFinish = {
-                                settings.TEXT_SCALE.setModeValue(mode, textScaleMap)
+                                AchourPreferences.ALL_DRIVING_MODES.forEach { m ->
+                                    runCatching { settings.TEXT_SCALE.setModeValue(m, textScaleMap) }
+                                }
                                 app.osmandMap?.refreshMap(true)
                             }
                         )
@@ -476,13 +662,15 @@ private fun AchourSettingsRoot(
                             colors = colors,
                             onValueChange = { density = it },
                             onFinish = {
-                                settings.MAP_DENSITY.setModeValue(mode, density)
+                                AchourPreferences.ALL_DRIVING_MODES.forEach { m ->
+                                    runCatching { settings.MAP_DENSITY.setModeValue(m, density) }
+                                }
                                 app.osmandMap?.refreshMap(true)
                             }
                         )
 
                         if (availableRenderers.isNotEmpty()) {
-                            SectionLabel(t(lang, "أسلوب رسم الخريطة", "Kartenstil", "Harita Stili", "Map Style"), colors)
+                            SectionLabel(t(lang, "أسلوب رسم الخريطة (ثابت أثناء الملاحة)", "Kartenstil (bleibt in Navigation erhalten)", "Harita Stili (navigasyonda korunur)", "Map Style (kept during navigation)"), colors)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -494,13 +682,59 @@ private fun AchourSettingsRoot(
                                         RendererRegistry.getTranslatedRendererName(app, key)
                                     }.getOrNull()?.takeIf { it.isNotBlank() } ?: key
                                     ChoiceChip(label, selectedRenderer == key, colors) {
-                                        selectedRenderer = key
-                                        settings.RENDERER.setModeValue(mode, key)
-                                        val rules = app.rendererRegistry.getRenderer(key)
-                                        if (rules != null) {
-                                            app.rendererRegistry.setCurrentSelectedRender(rules)
+                                        val loadedRules = runCatching { app.rendererRegistry.getRenderer(key) }.getOrNull()
+                                        if (loadedRules != null) {
+                                            val appliedOk = runCatching {
+                                                app.rendererRegistry.setCurrentSelectedRender(loadedRules)
+                                                true
+                                            }.getOrDefault(false)
+                                            if (appliedOk) {
+                                                selectedRenderer = key
+                                                AchourPreferences.setUserRenderer(app, key)
+                                                runCatching { app.osmandMap?.mapView?.updateMapSettings(true, null) }
+                                                app.osmandMap?.refreshMap(true)
+                                            } else {
+                                                val fallback = RendererRegistry.DEFAULT_RENDER
+                                                runCatching {
+                                                    app.rendererRegistry.getRenderer(fallback)?.let {
+                                                        app.rendererRegistry.setCurrentSelectedRender(it)
+                                                    }
+                                                }
+                                                selectedRenderer = fallback
+                                                AchourPreferences.setUserRenderer(app, fallback)
+                                                runCatching { app.osmandMap?.mapView?.updateMapSettings(true, null) }
+                                                app.osmandMap?.refreshMap(true)
+                                                Toast.makeText(
+                                                    app,
+                                                    t(lang,
+                                                        "تعذر تحميل هذا النمط — تم الرجوع للنمط الافتراضي الآمن.",
+                                                        "Stil konnte nicht geladen werden — Standardstil aktiviert.",
+                                                        "Stil yüklenemedi — güvenli varsayılan stile dönüldü.",
+                                                        "Style failed to load — reverted safely to default style."),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        } else {
+                                            val fallback = RendererRegistry.DEFAULT_RENDER
+                                            runCatching {
+                                                app.rendererRegistry.getRenderer(fallback)?.let {
+                                                    app.rendererRegistry.setCurrentSelectedRender(it)
+                                                }
+                                            }
+                                            selectedRenderer = fallback
+                                            AchourPreferences.setUserRenderer(app, fallback)
+                                            runCatching { app.osmandMap?.mapView?.updateMapSettings(true, null) }
+                                            app.osmandMap?.refreshMap(true)
+                                            Toast.makeText(
+                                                app,
+                                                t(lang,
+                                                    "ملف النمط غير متاح — تم الرجوع للنمط الافتراضي لمنع شاشة سوداء.",
+                                                    "Stildatei fehlt — Standardstil wurde sicher aktiviert.",
+                                                    "Stil dosyası eksik — siyah ekranı önlemek için varsayılana dönüldü.",
+                                                    "Style file unavailable — reverted to default to prevent blank map."),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
                                         }
-                                        app.osmandMap?.refreshMap(true)
                                     }
                                 }
                             }
@@ -512,10 +746,10 @@ private fun AchourSettingsRoot(
                         val mode = settings.applicationMode ?: ApplicationMode.CAR
                         val activeCarLabel = AchourCarModels.getActiveVehicleLabel(app)
                         val customCount = remember { AchourCarModels.listCustomModels(app).size }
-                        var navIcon by remember { mutableStateOf(settings.NAVIGATION_ICON.getModeValue(mode) ?: LocationIcon.MOVEMENT_DEFAULT.name) }
-                        var textScaleMap by remember { mutableFloatStateOf(settings.TEXT_SCALE.getModeValue(mode).coerceIn(0.75f, 1.5f)) }
-                        var selectedColorHex by remember { mutableStateOf(settings.CUSTOM_ICON_COLOR.getModeValue(mode)) }
-                        var smoothMove by remember { mutableStateOf(settings.ANIMATE_MY_LOCATION.get()) }
+                        var navIcon by remember(mode) { mutableStateOf(settings.NAVIGATION_ICON.getModeValue(mode) ?: LocationIcon.MOVEMENT_DEFAULT.name) }
+                        var textScaleMap by remember(mode) { mutableFloatStateOf(settings.TEXT_SCALE.getModeValue(mode).coerceIn(0.75f, 1.5f)) }
+                        var selectedColorHex by remember(mode) { mutableStateOf(settings.CUSTOM_ICON_COLOR.getModeValue(mode)) }
+                        var smoothMove by remember(mode) { mutableStateOf(settings.ANIMATE_MY_LOCATION.get()) }
 
                         HubRow(Icons.Default.DirectionsCar, colors.accent,
                             t(lang,
@@ -632,7 +866,11 @@ private fun AchourSettingsRoot(
                         var placement by remember(activeMode) { mutableIntStateOf(settings.POSITION_PLACEMENT_ON_MAP.getModeValue(activeMode)) }
                         var showSpeedo by remember { mutableStateOf(AchourPreferences.isShowSpeedometer(app)) }
                         var showSpeedLimit by remember { mutableStateOf(AchourPreferences.isShowSpeedLimit(app)) }
-                        var showCameras by remember(activeMode) { mutableStateOf(settings.SHOW_CAMERAS.getModeValue(activeMode)) }
+                        var showCameras by remember { mutableStateOf(AchourPreferences.isUserShowCameras(app)) }
+                        var speakCameras by remember { mutableStateOf(AchourPreferences.isUserSpeakCameras(app)) }
+                        val inGermanyNow = remember(activeMode) { GermanStVOCompliance.isCurrentlyInGermany(app) }
+                        var guidanceMuted by remember { mutableStateOf(AchourVoiceHelper.isGuidanceMuted(app)) }
+                        var guidanceVolume by remember { mutableFloatStateOf(AchourVoiceHelper.getGuidanceVolume(app)) }
                         var showTrafficWarn by remember(activeMode) { mutableStateOf(settings.SHOW_TRAFFIC_WARNINGS.getModeValue(activeMode)) }
                         var showStreet by remember { mutableStateOf(AchourPreferences.isShowCurrentStreet(app)) }
 
@@ -648,6 +886,7 @@ private fun AchourSettingsRoot(
                                     activeMode = m
                                     settings.setApplicationMode(m)
                                     app.routingHelper.setAppMode(m)
+                                    AchourPreferences.syncAppearanceSettingsToMode(app, m)
                                 }
                             }
                         }
@@ -739,10 +978,77 @@ private fun AchourSettingsRoot(
                             showTrafficWarn = it
                             settings.SHOW_TRAFFIC_WARNINGS.setModeValue(activeMode, it)
                         }
-                        SwitchRow(t(lang, "كاميرات السرعة (إن توفرت البيانات)", "Blitzer (falls vorhanden)", "Hız kameraları", "Speed cameras (if data available)"), null, showCameras, colors) {
-                            showCameras = it
-                            settings.SHOW_CAMERAS.setModeValue(activeMode, it)
+
+                        HorizontalDivider(color = colors.border)
+                        SectionLabel(t(lang, "صوت الإرشاد الملاحي (مستقل)", "Navigationsansage (unabhängig)", "Navigasyon Sesi (bağımsız)", "Navigation Guidance Audio (independent)"), colors)
+                        SwitchRow(
+                            t(lang, "كتم صوت الإرشاد فقط", "Sprachansagen stummschalten", "Sadece yönlendirmeyi sessize al", "Mute guidance voice only"),
+                            t(lang, "لا يؤثر على صوت الوسائط أو الرنين", "Medien- und Klingelton bleiben unverändert", "Medya ve zil sesini etkilemez", "Does not affect media or ringtone volume"),
+                            guidanceMuted,
+                            colors
+                        ) { muted ->
+                            guidanceMuted = muted
+                            AchourVoiceHelper.setGuidanceMuted(app, muted)
                         }
+                        SliderRow(
+                            title = t(lang, "مستوى صوت الإرشاد (TTS)", "Lautstärke Sprachansage (TTS)", "Sesli yönlendirme düzeyi (TTS)", "Guidance Voice Volume (TTS)"),
+                            valueLabel = if (guidanceMuted) t(lang, "مكتوم", "Stumm", "Sessiz", "Muted") else "${(guidanceVolume * 100).roundToInt()}%",
+                            value = guidanceVolume,
+                            range = 0f..1f,
+                            colors = colors,
+                            onValueChange = { guidanceVolume = it },
+                            onFinish = {
+                                AchourVoiceHelper.saveGuidanceVolume(app, guidanceVolume)
+                                val shouldMute = guidanceVolume <= 0.01f
+                                if (guidanceMuted != shouldMute) {
+                                    guidanceMuted = shouldMute
+                                    AchourVoiceHelper.setGuidanceMuted(app, shouldMute)
+                                }
+                            }
+                        )
+                        InfoNote(
+                            t(lang,
+                                "يتحكم هذا الشريط مباشرة بمستوى صوت محرك النطق TTS دون تغيير صوت الجهاز. الحزم المسجلة (.ogg) غير مضمّنة هنا.",
+                                "Dieser Regler steuert die TTS-Ansagelautstärke unabhängig von der Gerätelautstärke.",
+                                "Bu kaydırıcı cihaz sesinden bağımsız olarak TTS ses düzeyini ayarlar.",
+                                "This slider scales TTS guidance volume independently of device media volume."),
+                            colors
+                        )
+
+                        HorizontalDivider(color = colors.border)
+                        SectionLabel(t(lang, "كاميرات السرعة (متاحة بكل اللغات)", "Blitzer (sprachunabhängig)", "Hız Kameraları", "Speed Cameras (all languages)"), colors)
+                        SwitchRow(
+                            t(lang, "عرض كاميرات السرعة على الخريطة", "Blitzer auf Karte anzeigen", "Hız kameralarını haritada göster", "Show speed cameras on map"),
+                            t(lang, "تبقى ظاهرة في الإعدادات حتى باللغة الألمانية", "Bleibt auch auf Deutsch einstellbar", "Almanca dilde de kullanılabilir", "Remains configurable even in German UI"),
+                            showCameras,
+                            colors
+                        ) { enabled ->
+                            showCameras = enabled
+                            AchourPreferences.setUserShowCameras(app, enabled)
+                            GermanStVOCompliance.enforceOsmAndCompliance(app, null, null)
+                        }
+                        SwitchRow(
+                            t(lang, "تنبيه صوتي لكاميرات السرعة", "Akustische Blitzerwarnung", "Sesli hız kamerası uyarısı", "Audible speed camera alert"),
+                            if (inGermanyNow) {
+                                t(lang, "موقوف تلقائياً داخل ألمانيا (StVO §23 Abs. 1c)", "In Deutschland per GPS pausiert (StVO §23 Abs. 1c)", "Almanya içinde GPS ile duraklatıldı (StVO §23 Abs. 1c)", "Paused inside Germany via GPS (StVO §23 Abs. 1c)")
+                            } else {
+                                t(lang, "يعمل حسب موقع GPS الفعلي وليس لغة التطبيق", "Basiert nur auf GPS-Standort, nicht auf der Sprache", "Sadece GPS konumuna bağlıdır, dile bağlı değildir", "Enforced strictly by GPS location, not app language")
+                            },
+                            speakCameras,
+                            colors
+                        ) { enabled ->
+                            speakCameras = enabled
+                            AchourPreferences.setUserSpeakCameras(app, enabled)
+                            GermanStVOCompliance.enforceOsmAndCompliance(app, null, null)
+                        }
+                        InfoNote(
+                            t(lang,
+                                "تُطبَّق قيود StVO §23 Abs. 1c حسب موقع GPS الفعلي فقط (نطاق ألمانيا التقريبي) وليس حسب لغة الواجهة. خارج ألمانيا يعمل اختيارك مباشرةً.",
+                                "StVO §23 Abs. 1c wird ausschließlich per GPS-Standort (ungefähres DE-Gebiet) angewendet — niemals über die eingestellte App-Sprache.",
+                                "StVO §23 Abs. 1c yalnızca gerçek GPS konumuna göre uygulanır (yaklaşık Almanya sınırı); uygulama diline göre engellenmez.",
+                                "StVO §23 Abs. 1c is enforced strictly by vehicle GPS location (approx. Germany bounding box), never by UI language."),
+                            colors
+                        )
                     }
 
                     AchourSettingsSection.UI_CUSTOMIZATION -> {
@@ -837,9 +1143,12 @@ private fun AchourSettingsRoot(
                         var clearedNotice by remember { mutableStateOf(false) }
                         val storage = remember(storageTick) { AchourPreferences.computeStorageSummary(app) }
 
-                        StorageLine(t(lang, "خرائط أوفلاين (.obf)", "Offline-Karten (.obf)", "Çevrimdışı haritalar (.obf)", "Offline maps (.obf)"), AchourPreferences.formatBytes(storage.mapsBytes), colors)
+                        val osmandStoreBytes = remember(storageTick) { AchourMapSourceManager.getSourceStorageBytes(app, AchourMapSource.OSMAND) }
+                        val osmStoreBytes = remember(storageTick) { AchourMapSourceManager.getSourceStorageBytes(app, AchourMapSource.OPENSTREETMAP) }
+                        StorageLine(t(lang, "خرائط أوفلاين نشطة (.obf)", "Aktive Offline-Karten (.obf)", "Aktif çevrimdışı haritalar (.obf)", "Active offline maps (.obf)"), AchourPreferences.formatBytes(storage.mapsBytes), colors)
                         StorageLine(t(lang, "خرائط الطرق فقط", "Straßenkarten", "Sadece yol haritaları", "Roads-only maps"), AchourPreferences.formatBytes(storage.roadsBytes), colors)
-                        StorageLine(t(lang, "صور الأقمار الصناعية", "Satellitenbilder", "Uydu görüntüleri", "Satellite tiles"), AchourPreferences.formatBytes(storage.satelliteBytes), colors)
+                        StorageLine(t(lang, "إجمالي مصدر OsmAnd", "Quelle OsmAnd gesamt", "OsmAnd kaynağı toplam", "OsmAnd source total"), AchourPreferences.formatBytes(osmandStoreBytes), colors)
+                        StorageLine(t(lang, "إجمالي مصدر OpenStreetMap", "Quelle OpenStreetMap gesamt", "OpenStreetMap kaynağı toplam", "OpenStreetMap source total"), AchourPreferences.formatBytes(osmStoreBytes), colors)
                         StorageLine(t(lang, "حزم أصوات الملاحة", "Sprachpakete", "Ses paketleri", "Voice packs"), AchourPreferences.formatBytes(storage.voiceBytes), colors)
                         StorageLine(t(lang, "مجسمات السيارات 3D", "3D-Fahrzeugmodelle", "3D araç modelleri", "3D vehicle models"), AchourPreferences.formatBytes(storage.modelsBytes), colors)
                         HorizontalDivider(color = colors.border)

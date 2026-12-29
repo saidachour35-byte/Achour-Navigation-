@@ -1,12 +1,14 @@
-
 package com.achour.navigation;
 
 import android.content.Context;
 import android.content.SharedPreferences;
 import androidx.annotation.NonNull;
 import com.achour.navigation.cars.AchourCarModels;
+import com.achour.navigation.maps.AchourMapUpdateMonitor;
+import com.achour.navigation.maps.AchourOsmGeofabrikManager;
 import com.achour.navigation.safety.GermanStVOCompliance;
 import com.achour.navigation.ui.AchourMapHudController;
+import com.achour.navigation.ui.AchourPreferences;
 import java.util.Arrays;
 import java.util.Locale;
 import net.osmand.PlatformUtil;
@@ -70,9 +72,17 @@ public final class AchourBootstrap {
 
 			applyOneTimeRealismDefaults(app);
 			applyDefaultGermanLocaleIfUnset(app);
+			ApplicationMode activeMode = app.getSettings().getApplicationMode();
+			if (activeMode == null) {
+				activeMode = ApplicationMode.CAR;
+			}
+			AchourPreferences.syncAppearanceSettingsToMode(app, activeMode);
+			AchourVoiceHelper.applySavedMuteState(app);
 			AchourCarModels.installBundledModels(app);
 			GermanStVOCompliance.enforceOsmAndCompliance(app, null, null);
 			AchourNavigationRealismController.getInstance(app).start();
+			AchourMapUpdateMonitor.getInstance(app).start();
+			AchourOsmGeofabrikManager.getInstance(app).startAutoUpdateMonitor();
 			AchourMapHudController.register(app);
 		} catch (Throwable t) {
 			LOG.warn("AchourBootstrap init failed", t);

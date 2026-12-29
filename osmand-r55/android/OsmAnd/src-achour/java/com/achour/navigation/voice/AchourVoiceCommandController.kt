@@ -28,13 +28,16 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.achour.navigation.AchourVoiceHelper
 import com.achour.navigation.engine.AchourMapEngine
+import com.achour.navigation.search.AchourAddressSearchHelper
 import net.osmand.ResultMatcher
 import net.osmand.data.LatLon
 import net.osmand.data.PointDescription
 import net.osmand.plus.OsmAndTaskManager
 import net.osmand.plus.OsmandApplication
+import net.osmand.plus.routing.IRouteInformationListener
 import net.osmand.plus.settings.backend.ApplicationMode
 import net.osmand.plus.settings.enums.HistorySource
+import net.osmand.data.ValueHolder
 import net.osmand.search.core.ObjectType
 import net.osmand.search.core.SearchResult
 import net.osmand.util.MapUtils
@@ -1075,41 +1078,177 @@ class AchourVoiceCommandController(
     }
 
     private fun startOsmAndNavigation(candidate: VoiceDestinationCandidate, lang: String) {
-        val pd = PointDescription(candidate.pointType, candidate.title)
+        val fullAddress = AchourAddressSearchHelper.buildFullAddress(candidate.title, candidate.subtitle)
+        val pd = PointDescription(candidate.pointType, fullAddress)
         runCatching {
             app.searchHistoryHelper.addNewItemToHistory(candidate.lat, candidate.lon, pd, HistorySource.SEARCH)
         }
-        val targets = app.targetPointsHelper
-        targets.navigateToPoint(LatLon(candidate.lat, candidate.lon), true, -1, pd)
-        mapEngine.startNavigation()
+
+        val token = sessionToken.incrementAndGet()
+        cancelPendingTimers()
+        stopRecognizer()
+        stopTtsSpeaking()
 
         uiState = VoiceUiState.STARTING_NAVIGATION
         statusMessage = msg(
             lang,
-            ar = "جارٍ بدء الملاحة إلى ${candidate.title}...",
-            de = "Navigation nach ${candidate.title} wird gestartet...",
-            tr = "${candidate.title} hedefine navigasyon başlatılıyor...",
-            en = "Starting navigation to ${candidate.title}..."
+            ar = "جارٍ حساب المسار إلى ${candidate.title}...",
+            de = "Route nach ${candidate.title} wird berechnet...",
+            tr = "${candidate.title} için rota hesaplanıyor...",
+            en = "Calculating route to ${candidate.title}..."
         )
 
-        val spokenStart = msg(
-            lang,
-            ar = "حسناً، جارٍ بدء الملاحة إلى ${candidate.title}.",
-            de = "Alles klar, Navigation nach ${candidate.title} wird gestartet.",
-            tr = "Tamam, ${candidate.title} hedefine navigasyon başlatılıyor.",
-            en = "Okay, starting navigation to ${candidate.title}."
-        )
-        speakText(spokenStart, lang) {
-            dismiss()
+        val resolved = AtomicBoolean(false)
+        val routingHelper = app.routingHelper
+        var routeListener: IRouteInformationListener? = null
+
+        val cleanupListener: () -> Unit = {
+            routeListener?.let { listener ->
+                runCatching { routingHelper.removeListener(listener) }
+            }
+            routeListener = null
         }
-        // Always auto-dismiss quickly even if TTS stalls so the real OsmAnd navigation map is unobstructed.
-        val dismissTask = Runnable {
-            if (uiState == VoiceUiState.STARTING_NAVIGATION) {
-                dismiss()
+
+        val handleRouteFailure: (String) -> Unit = { reason ->
+            if (sessionToken.get() == token && resolved.compareAndSet(false, true)) {
+                cleanupListener()
+                mainHandler.post {
+                    if (sessionToken.get() != token) return@post
+                    val errText = msg(
+                        lang,
+                        ar = "تعذر حساب المسار إلى ${candidate.title}. $reason",
+                        de = "Route nach ${candidate.title} konnte nicht berechnet werden. $reason",
+                        tr = "${candidate.title} hedefine rota hesaplanamadı. $reason",
+                        en = "Could not calculate route to ${candidate.title}. $reason"
+                    )
+                    uiState = VoiceUiState.ERROR
+                    statusMessage = errText
+                    speakText(errText, lang) {}
+                }
             }
         }
-        autoDismissRunnable = dismissTask
-        mainHandler.postDelayed(dismissTask, 2500L)
+
+        val handleRouteSuccess: () -> Unit = {
+            if (sessionToken.get() == token && resolved.compareAndSet(false, true)) {
+                cleanupListener()
+                mainHandler.post {
+                    if (sessionToken.get() != token) return@post
+                    val startedOk = runCatching {
+                        mapEngine.startNavigation()
+                    }.isSuccess && routingHelper.isFollowingMode
+
+                    if (!startedOk) {
+                        val errText = msg(
+                            lang,
+                            ar = "تم حساب المسار، لكن تعذر تفعيل وضع الملاحة. افتح المعاينة يدوياً.",
+                            de = "Route berechnet, aber Navigation konnte nicht aktiviert werden.",
+                            tr = "Rota hesaplandı ancak navigasyon başlatılamadı.",
+                            en = "Route calculated, but navigation mode could not be activated."
+                        )
+                        uiState = VoiceUiState.ERROR
+                        statusMessage = errText
+                        speakText(errText, lang) {}
+                        return@post
+                    }
+
+                    val spokenStart = msg(
+                        lang,
+                        ar = "تم حساب المسار. بدء الملاحة إلى ${candidate.title}.",
+                        de = "Route bereit. Navigation nach ${candidate.title} startet.",
+                        tr = "Rota hazır. ${candidate.title} hedefine navigasyon başlıyor.",
+                        en = "Route ready. Starting navigation to ${candidate.title}."
+                    )
+                    statusMessage = spokenStart
+                    speakText(spokenStart, lang) {
+                        if (sessionToken.get() == token) dismiss()
+                    }
+                    val dismissTask = Runnable {
+                        if (sessionToken.get() == token && uiState == VoiceUiState.STARTING_NAVIGATION) {
+                            dismiss()
+                        }
+                    }
+                    autoDismissRunnable = dismissTask
+                    mainHandler.postDelayed(dismissTask, 3000L)
+                }
+            }
+        }
+
+        routeListener = object : IRouteInformationListener {
+            override fun newRouteIsCalculated(newRoute: Boolean, alert: ValueHolder<Boolean>?) {
+                val hasValidRoute = runCatching {
+                    routingHelper.isRouteCalculated && !routingHelper.route.isEmpty
+                }.getOrDefault(false)
+                if (hasValidRoute) {
+                    handleRouteSuccess()
+                } else {
+                    handleRouteFailure(
+                        msg(
+                            lang,
+                            ar = "تحقق من توفر خريطة المنطقة أو إشارة GPS.",
+                            de = "Bitte Offline-Karte und GPS-Signal prüfen.",
+                            tr = "Lütfen bölge haritasını ve GPS sinyalini kontrol edin.",
+                            en = "Please check offline map coverage and GPS signal."
+                        )
+                    )
+                }
+            }
+
+            override fun routeWasCancelled() {
+                handleRouteFailure(
+                    msg(
+                        lang,
+                        ar = "تم إلغاء حساب المسار.",
+                        de = "Routenberechnung wurde abgebrochen.",
+                        tr = "Rota hesaplama iptal edildi.",
+                        en = "Route calculation was cancelled."
+                    )
+                )
+            }
+
+            override fun routeWasFinished() {}
+        }
+
+        routingHelper.addListener(routeListener!!)
+
+        val triggerResult = runCatching {
+            val targets = app.targetPointsHelper
+            targets.navigateToPoint(LatLon(candidate.lat, candidate.lon), true, -1, pd)
+            mapEngine.recalculateRoute()
+        }
+        if (triggerResult.isFailure) {
+            handleRouteFailure(
+                msg(
+                    lang,
+                    ar = "خطأ أثناء طلب المسار من محرك الملاحة.",
+                    de = "Fehler beim Starten der Routenberechnung.",
+                    tr = "Rota hesaplama isteğinde hata oluştu.",
+                    en = "Error requesting route from navigation engine."
+                )
+            )
+            return
+        }
+
+        // Guard timeout (12s) — never falsely claim success or auto-dismiss if routing stalls.
+        val timeoutTask = Runnable {
+            val hasValidRoute = runCatching {
+                routingHelper.isRouteCalculated && !routingHelper.route.isEmpty
+            }.getOrDefault(false)
+            if (hasValidRoute) {
+                handleRouteSuccess()
+            } else {
+                handleRouteFailure(
+                    msg(
+                        lang,
+                        ar = "انتهت مهلة حساب المسار. تأكد من موقع GPS وخريطة المنطقة.",
+                        de = "Zeitüberschreitung bei der Routenberechnung. GPS und Karte prüfen.",
+                        tr = "Rota hesaplama zaman aşımına uğradı. GPS ve haritayı kontrol edin.",
+                        en = "Route calculation timed out. Check GPS signal and downloaded maps."
+                    )
+                )
+            }
+        }
+        autoDismissRunnable = timeoutTask
+        mainHandler.postDelayed(timeoutTask, 12_000L)
     }
 
     private fun promptDestinationConfirmation(candidate: VoiceDestinationCandidate, lang: String) {
@@ -1240,12 +1379,18 @@ class AchourVoiceCommandController(
             app.osmandMap.mapView.currentRotatedTileBox.centerLatLon
         }
 
-        // 1. Check local Saved Places (favourites.gpx) first!
-        val normQuery = normalizeForCommand(query)
+        // 1. Parse query using the exact same structured address parser as text search
+        val parsed = AchourAddressSearchHelper.parseQuery(query)
+        val coreQuery = parsed.normalizedCoreQuery.ifBlank { query }
+
+        // 2. Check local Saved Places (favourites.gpx) first!
+        val normQuery = AchourAddressSearchHelper.normalize(query)
         val savedMatches = app.favoritesHelper.favouritePoints
             .filter { fp ->
-                val n = normalizeForCommand(fp.name.orEmpty())
-                n.isNotEmpty() && (n == normQuery || n.contains(normQuery) || normQuery.contains(n))
+                val n = AchourAddressSearchHelper.normalize(fp.name.orEmpty())
+                val addr = AchourAddressSearchHelper.normalize(fp.address.orEmpty())
+                (n.isNotEmpty() && (n == normQuery || n.contains(normQuery) || normQuery.contains(n))) ||
+                    (addr.isNotEmpty() && addr.contains(normQuery))
             }
             .map { fp ->
                 val fpName = fp.name.orEmpty()
@@ -1271,18 +1416,26 @@ class AchourVoiceCommandController(
             return
         }
 
-        // 2. Real OsmAnd offline SearchUICore lookup
+        // 3. Real OsmAnd offline SearchUICore lookup with shared city scoping & relevance scoring
         val quickSearch = app.searchUICore
         val core = quickSearch.core
         quickSearch.setRepositoriesForSearchUICore(app)
         core.updateSettings(core.searchSettings.setOriginalLocation(center))
 
-        val collected = mutableListOf<VoiceDestinationCandidate>()
+        val collected = mutableListOf<Pair<Int, VoiceDestinationCandidate>>()
         val finishedHandled = AtomicBoolean(false)
 
         val finishSearch: () -> Unit = {
             if (sessionToken.get() == token && finishedHandled.compareAndSet(false, true)) {
-                val snapshot = synchronized(collected) { collected.toList() }
+                val snapshot = synchronized(collected) {
+                    collected
+                        .filter { (_, c) ->
+                            AchourAddressSearchHelper.matchesCityScope(parsed, c.title, c.subtitle, null)
+                        }
+                        .sortedByDescending { it.first }
+                        .map { it.second }
+                        .take(8)
+                }
                 mainHandler.post {
                     if (sessionToken.get() != token) return@post
                     searchTimeoutRunnable = null
@@ -1295,7 +1448,7 @@ class AchourVoiceCommandController(
             }
         }
 
-        core.search(query, false, object : ResultMatcher<SearchResult> {
+        core.search(coreQuery, false, object : ResultMatcher<SearchResult> {
             override fun publish(sr: SearchResult?): Boolean {
                 if (sessionToken.get() != token) return false
                 if (sr == null) return false
@@ -1304,11 +1457,16 @@ class AchourVoiceCommandController(
                     return false
                 }
                 val loc = sr.location ?: return true
-                val title = sr.localeName?.takeIf { it.isNotBlank() } ?: query
+                val title = AchourAddressSearchHelper.buildDisplayTitle(
+                    rawName = sr.localeName,
+                    streetName = sr.addressName,
+                    relatedObjectName = sr.localeRelatedObjectName
+                ).ifBlank { query }
+                val cityVal = sr.cityName?.takeIf { it.isNotBlank() }
                 val sub = listOfNotNull(
-                    sr.cityName?.takeIf { it.isNotBlank() && it != title },
-                    sr.addressName?.takeIf { it.isNotBlank() && it != title },
-                    sr.localeRelatedObjectName?.takeIf { it.isNotBlank() && it != title }
+                    sr.addressName?.takeIf { it.isNotBlank() && !title.contains(it, ignoreCase = true) },
+                    cityVal?.takeIf { it != title },
+                    sr.localeRelatedObjectName?.takeIf { it.isNotBlank() && it != title && it != cityVal }
                 ).distinct().joinToString(" · ")
 
                 val isConfirmedType = when (sr.objectType) {
@@ -1330,12 +1488,24 @@ class AchourVoiceCommandController(
                     else -> PointDescription.POINT_TYPE_LOCATION
                 }
 
+                val dist = MapUtils.getDistance(center.latitude, center.longitude, loc.latitude, loc.longitude)
+                val score = AchourAddressSearchHelper.scoreCandidate(
+                    parsed = parsed,
+                    title = title,
+                    subtitle = sub,
+                    cityName = cityVal,
+                    isHouseObject = sr.objectType == ObjectType.HOUSE,
+                    isStreetObject = sr.objectType == ObjectType.STREET,
+                    isSavedPlace = sr.objectType == ObjectType.FAVORITE,
+                    distanceMeters = dist
+                )
+
                 synchronized(collected) {
-                    if (collected.size < 8 &&
-                        collected.none { it.title == title && kotlin.math.abs(it.lat - loc.latitude) < 0.0005 }
+                    if (collected.size < 40 &&
+                        collected.none { it.second.title == title && kotlin.math.abs(it.second.lat - loc.latitude) < 0.0004 && kotlin.math.abs(it.second.lon - loc.longitude) < 0.0004 }
                     ) {
                         collected.add(
-                            VoiceDestinationCandidate(
+                            score to VoiceDestinationCandidate(
                                 title = title,
                                 subtitle = sub,
                                 lat = loc.latitude,
@@ -1344,7 +1514,7 @@ class AchourVoiceCommandController(
                                 isConfirmedType = isConfirmedType,
                                 isSavedPlace = sr.objectType == ObjectType.FAVORITE,
                                 pointType = ptType,
-                                distanceMeters = MapUtils.getDistance(center.latitude, center.longitude, loc.latitude, loc.longitude)
+                                distanceMeters = dist
                             )
                         )
                     }
@@ -1385,27 +1555,54 @@ class AchourVoiceCommandController(
             return
         }
 
+        val parsed = AchourAddressSearchHelper.parseQuery(query)
+        val queryForGeocoder = parsed.normalizedCoreQuery.ifBlank { query }
+
         OsmAndTaskManager.executeTask(object : android.os.AsyncTask<Void, Void, List<VoiceDestinationCandidate>>() {
             override fun doInBackground(vararg params: Void?): List<VoiceDestinationCandidate> {
                 return try {
                     val geocoder = Geocoder(activity, AchourVoiceHelper.localeForLang(lang))
-                    geocoder.getFromLocationName(query, 4).orEmpty().map { addr ->
-                        val title = listOfNotNull(addr.thoroughfare, addr.subThoroughfare)
-                            .joinToString(" ").ifBlank { addr.featureName ?: query }
-                        val sub = listOfNotNull(addr.postalCode, addr.locality, addr.adminArea, addr.countryName)
-                            .distinct().joinToString(" · ")
-                        VoiceDestinationCandidate(
-                            title = title,
-                            subtitle = sub,
-                            lat = addr.latitude,
-                            lon = addr.longitude,
-                            fromOfflineOsmAnd = false,
-                            isConfirmedType = false,
-                            isSavedPlace = false,
-                            pointType = PointDescription.POINT_TYPE_LOCATION,
-                            distanceMeters = MapUtils.getDistance(center.latitude, center.longitude, addr.latitude, addr.longitude)
-                        )
-                    }
+                    geocoder.getFromLocationName(queryForGeocoder, 10).orEmpty()
+                        .map { addr ->
+                            val streetLine = listOfNotNull(addr.thoroughfare, addr.subThoroughfare)
+                                .joinToString(" ").trim()
+                            val title = AchourAddressSearchHelper.buildDisplayTitle(
+                                rawName = streetLine.ifBlank { addr.featureName },
+                                streetName = addr.thoroughfare,
+                                relatedObjectName = addr.locality
+                            ).ifBlank { queryForGeocoder }
+                            val cityLabel = addr.locality?.takeIf { it.isNotBlank() }
+                            val sub = listOfNotNull(addr.postalCode, cityLabel, addr.adminArea, addr.countryName)
+                                .distinct().joinToString(" · ")
+                            val dist = MapUtils.getDistance(center.latitude, center.longitude, addr.latitude, addr.longitude)
+                            val score = AchourAddressSearchHelper.scoreCandidate(
+                                parsed = parsed,
+                                title = title,
+                                subtitle = sub,
+                                cityName = cityLabel,
+                                isHouseObject = !addr.subThoroughfare.isNullOrBlank(),
+                                isStreetObject = !addr.thoroughfare.isNullOrBlank(),
+                                isSavedPlace = false,
+                                distanceMeters = dist
+                            )
+                            score to VoiceDestinationCandidate(
+                                title = title,
+                                subtitle = sub,
+                                lat = addr.latitude,
+                                lon = addr.longitude,
+                                fromOfflineOsmAnd = false,
+                                isConfirmedType = false,
+                                isSavedPlace = false,
+                                pointType = PointDescription.POINT_TYPE_LOCATION,
+                                distanceMeters = dist
+                            )
+                        }
+                        .filter { (_, cand) ->
+                            AchourAddressSearchHelper.matchesCityScope(parsed, cand.title, cand.subtitle, null)
+                        }
+                        .sortedByDescending { it.first }
+                        .map { it.second }
+                        .take(5)
                 } catch (_: Throwable) {
                     emptyList()
                 }

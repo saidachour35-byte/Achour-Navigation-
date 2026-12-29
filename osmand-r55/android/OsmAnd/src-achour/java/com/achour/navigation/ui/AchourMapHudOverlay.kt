@@ -1,4 +1,3 @@
-
 package com.achour.navigation.ui
 
 import android.content.Intent
@@ -35,10 +34,10 @@ import androidx.appcompat.app.AppCompatActivity
 import com.achour.navigation.AchourVoiceHelper
 import com.achour.navigation.engine.AchourMapEngine
 import com.achour.navigation.voice.AchourVoiceCommandController
+import kotlinx.coroutines.delay
 import net.osmand.plus.OsmandApplication
 import net.osmand.plus.R
 import java.util.Locale
-import kotlinx.coroutines.delay
 
 private val AchourDeepNavy = Color(0xEE061B44)
 private val AchourSurface = Color(0xF00B1220)

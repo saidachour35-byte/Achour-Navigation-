@@ -1,13 +1,18 @@
 package com.achour.navigation.safety
 
+import com.achour.navigation.ui.AchourPreferences
 import net.osmand.plus.OsmandApplication
 import net.osmand.plus.settings.backend.ApplicationMode
 
 /**
  * German Road Traffic Regulations (StVO § 23 Abs. 1c) Compliance Engine.
  *
- * Ensures speed trap / radar warnings (Blitzer) are disabled automatically
- * when driving inside Germany or when strict StVO enforcement is active.
+ * Strictly enforces speed-camera alert restrictions based on the vehicle's actual
+ * GPS location (NEVER based on UI language such as German "de").
+ * User preferences remain visible and preserved outside Germany.
+ *
+ * Note: Uses an approximate Germany geographic bounding box rather than an exact
+ * administrative border polygon.
  */
 object GermanStVOCompliance {
 
@@ -23,26 +28,48 @@ object GermanStVOCompliance {
     }
 
     @JvmStatic
+    fun isCurrentlyInGermany(app: OsmandApplication): Boolean {
+        val lastLoc = app.locationProvider.lastKnownLocation ?: return false
+        return isInsideGermany(lastLoc.latitude, lastLoc.longitude)
+    }
+
+    @JvmStatic
     fun shouldSuppressSpeedCameraAlerts(
         latitude: Double,
         longitude: Double,
         userSettingEnabled: Boolean
     ): Boolean {
-        if (userSettingEnabled) return true
+        if (!userSettingEnabled) return true
         return isInsideGermany(latitude, longitude)
     }
 
     @JvmStatic
     fun enforceOsmAndCompliance(app: OsmandApplication, latitude: Double?, longitude: Double?) {
-        val insideGermany = latitude != null && longitude != null && isInsideGermany(latitude, longitude)
-        val localeDe = app.settings.PREFERRED_LOCALE.get().orEmpty().startsWith("de")
-        if (insideGermany || localeDe) {
-            val mode = app.settings.applicationMode ?: ApplicationMode.CAR
-            if (app.settings.SHOW_CAMERAS.getModeValue(mode)) {
-                app.settings.SHOW_CAMERAS.setModeValue(mode, false)
+        val resolvedLat = latitude ?: app.locationProvider.lastKnownLocation?.latitude
+        val resolvedLon = longitude ?: app.locationProvider.lastKnownLocation?.longitude
+        val hasGps = resolvedLat != null && resolvedLon != null
+        val insideGermany = hasGps && isInsideGermany(resolvedLat!!, resolvedLon!!)
+
+        val desiredShow = AchourPreferences.isUserShowCameras(app)
+        val desiredSpeak = AchourPreferences.isUserSpeakCameras(app)
+        val mode = app.settings.applicationMode ?: ApplicationMode.CAR
+
+        // Apply only to active mode + CAR/DEFAULT so switching modes keeps consistent policy.
+        val modes = listOf(mode, ApplicationMode.CAR, ApplicationMode.DEFAULT).distinct()
+        if (insideGermany) {
+            // Active audible radar warnings are prohibited while driving in Germany (StVO §23 Abs. 1c).
+            // Static map icon visibility follows the user's explicit setting.
+            modes.forEach { m ->
+                app.settings.SHOW_CAMERAS.setModeValue(m, desiredShow)
+                if (app.settings.SPEAK_SPEED_CAMERA.getModeValue(m)) {
+                    app.settings.SPEAK_SPEED_CAMERA.setModeValue(m, false)
+                }
             }
-            if (app.settings.SPEAK_SPEED_CAMERA.getModeValue(mode)) {
-                app.settings.SPEAK_SPEED_CAMERA.setModeValue(mode, false)
+        } else {
+            // Outside Germany (or when GPS is unavailable): honor the user's saved preferences directly.
+            modes.forEach { m ->
+                app.settings.SHOW_CAMERAS.setModeValue(m, desiredShow)
+                app.settings.SPEAK_SPEED_CAMERA.setModeValue(m, desiredSpeak)
             }
         }
     }

@@ -5,8 +5,10 @@ import android.os.StatFs
 import androidx.compose.ui.graphics.Color
 import net.osmand.IndexConstants
 import net.osmand.plus.OsmandApplication
+import net.osmand.plus.render.RendererRegistry
 import net.osmand.plus.settings.backend.ApplicationMode
 import net.osmand.plus.settings.backend.OsmandSettings
+import net.osmand.plus.settings.enums.DayNightMode
 import java.io.File
 import java.util.Locale
 
@@ -67,13 +69,12 @@ data class AchourUiColors(
 data class AchourStorageSummary(
     val mapsBytes: Long,
     val roadsBytes: Long,
-    val satelliteBytes: Long,
     val voiceBytes: Long,
     val modelsBytes: Long,
     val freeBytes: Long
 ) {
     val totalUsedBytes: Long
-        get() = mapsBytes + roadsBytes + satelliteBytes + voiceBytes + modelsBytes
+        get() = mapsBytes + roadsBytes + voiceBytes + modelsBytes
 }
 
 /**
@@ -90,6 +91,24 @@ object AchourPreferences {
     private const val KEY_SHOW_CURRENT_STREET = "hud_show_current_street"
     private const val KEY_SHOW_ETA_BAR = "hud_show_eta_bar"
     private const val KEY_PREFS_VERSION = "ui_prefs_version"
+
+    // Global persisted user appearance & safety preferences (never revert on restart or mode switch)
+    private const val KEY_USER_RENDERER = "user_map_renderer"
+    private const val KEY_USER_ENABLE_3D = "user_enable_3d_maps"
+    private const val KEY_USER_TILT_ANGLE = "user_tilt_angle"
+    private const val KEY_USER_BUILDINGS_3D = "user_buildings_3d"
+    private const val KEY_USER_DAY_NIGHT = "user_day_night_mode"
+    private const val KEY_USER_SHOW_CAMERAS = "user_show_cameras"
+    private const val KEY_USER_SPEAK_CAMERAS = "user_speak_cameras"
+
+    val ALL_DRIVING_MODES: List<ApplicationMode> = listOf(
+        ApplicationMode.DEFAULT,
+        ApplicationMode.CAR,
+        ApplicationMode.TRUCK,
+        ApplicationMode.MOTORCYCLE,
+        ApplicationMode.BICYCLE,
+        ApplicationMode.PEDESTRIAN
+    )
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -185,6 +204,148 @@ object AchourPreferences {
     fun getVersion(context: Context): Int =
         prefs(context).getInt(KEY_PREFS_VERSION, 0)
 
+    private fun bumpVersion(context: Context) {
+        prefs(context).edit()
+            .putInt(KEY_PREFS_VERSION, getVersion(context) + 1)
+            .commit()
+    }
+
+    // --- Map Style (Renderer) ---
+    fun getUserRenderer(context: Context): String? =
+        prefs(context).getString(KEY_USER_RENDERER, null)?.takeIf { it.isNotBlank() }
+
+    fun setUserRenderer(app: OsmandApplication, rendererKey: String) {
+        prefs(app).edit()
+            .putString(KEY_USER_RENDERER, rendererKey)
+            .putInt(KEY_PREFS_VERSION, getVersion(app) + 1)
+            .commit()
+        ALL_DRIVING_MODES.forEach { m ->
+            runCatching { app.settings.RENDERER.setModeValue(m, rendererKey) }
+        }
+    }
+
+    // --- 3D Map Mode ---
+    fun getUserEnable3D(context: Context): Boolean? {
+        val p = prefs(context)
+        return if (p.contains(KEY_USER_ENABLE_3D)) p.getBoolean(KEY_USER_ENABLE_3D, true) else null
+    }
+
+    fun setUserEnable3D(app: OsmandApplication, enabled: Boolean) {
+        prefs(app).edit()
+            .putBoolean(KEY_USER_ENABLE_3D, enabled)
+            .putInt(KEY_PREFS_VERSION, getVersion(app) + 1)
+            .commit()
+        ALL_DRIVING_MODES.forEach { m ->
+            runCatching { app.settings.ENABLE_3D_MAPS.setModeValue(m, enabled) }
+        }
+    }
+
+    fun getUserTiltAngle(context: Context): Float =
+        prefs(context).getFloat(KEY_USER_TILT_ANGLE, 40f).coerceIn(10f, 89f)
+
+    fun setUserTiltAngle(context: Context, angle: Float) {
+        prefs(context).edit()
+            .putFloat(KEY_USER_TILT_ANGLE, angle.coerceIn(10f, 89f))
+            .putInt(KEY_PREFS_VERSION, getVersion(context) + 1)
+            .commit()
+    }
+
+    fun getUserBuildings3D(context: Context): Boolean? {
+        val p = prefs(context)
+        return if (p.contains(KEY_USER_BUILDINGS_3D)) p.getBoolean(KEY_USER_BUILDINGS_3D, true) else null
+    }
+
+    fun setUserBuildings3D(app: OsmandApplication, enabled: Boolean) {
+        prefs(app).edit()
+            .putBoolean(KEY_USER_BUILDINGS_3D, enabled)
+            .putInt(KEY_PREFS_VERSION, getVersion(app) + 1)
+            .commit()
+        ALL_DRIVING_MODES.forEach { m ->
+            runCatching { app.settings.ENABLE_3D_MAP_OBJECTS.setModeValue(m, enabled) }
+            runCatching {
+                app.settings.BUILDINGS_3D_VIEW_DISTANCE.setModeValue(m, if (enabled) 500 else 0)
+            }
+        }
+    }
+
+    // --- Day / Night Map Mode ---
+    fun getUserDayNightMode(context: Context): DayNightMode? {
+        val raw = prefs(context).getString(KEY_USER_DAY_NIGHT, null) ?: return null
+        return runCatching { DayNightMode.valueOf(raw) }.getOrNull()
+    }
+
+    fun setUserDayNightMode(app: OsmandApplication, dayNight: DayNightMode) {
+        prefs(app).edit()
+            .putString(KEY_USER_DAY_NIGHT, dayNight.name)
+            .putInt(KEY_PREFS_VERSION, getVersion(app) + 1)
+            .commit()
+        ALL_DRIVING_MODES.forEach { m ->
+            runCatching { app.settings.DAYNIGHT_MODE.setModeValue(m, dayNight) }
+        }
+    }
+
+    // --- Speed Cameras (StVO GPS-location rules applied separately) ---
+    fun isUserShowCameras(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_USER_SHOW_CAMERAS, true)
+
+    fun setUserShowCameras(app: OsmandApplication, enabled: Boolean) {
+        prefs(app).edit()
+            .putBoolean(KEY_USER_SHOW_CAMERAS, enabled)
+            .putInt(KEY_PREFS_VERSION, getVersion(app) + 1)
+            .commit()
+        ALL_DRIVING_MODES.forEach { m ->
+            runCatching { app.settings.SHOW_CAMERAS.setModeValue(m, enabled) }
+        }
+    }
+
+    fun isUserSpeakCameras(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_USER_SPEAK_CAMERAS, false)
+
+    fun setUserSpeakCameras(app: OsmandApplication, enabled: Boolean) {
+        prefs(app).edit()
+            .putBoolean(KEY_USER_SPEAK_CAMERAS, enabled)
+            .putInt(KEY_PREFS_VERSION, getVersion(app) + 1)
+            .commit()
+    }
+
+    /**
+     * Re-applies the user's persisted appearance preferences (map style, 3D, buildings, lighting,
+     * HUD toggles) to the given ApplicationMode so switching modes or restarting never resets them.
+     */
+    @JvmStatic
+    fun syncAppearanceSettingsToMode(app: OsmandApplication, mode: ApplicationMode) {
+        val settings = app.settings
+        getUserRenderer(app)?.let { desiredRenderer ->
+            val validated = runCatching {
+                val rules = app.rendererRegistry.getRenderer(desiredRenderer)
+                if (rules != null) {
+                    app.rendererRegistry.setCurrentSelectedRender(rules)
+                    desiredRenderer
+                } else {
+                    RendererRegistry.DEFAULT_RENDER
+                }
+            }.getOrDefault(RendererRegistry.DEFAULT_RENDER)
+            runCatching { settings.RENDERER.setModeValue(mode, validated) }
+        }
+        getUserEnable3D(app)?.let { enabled3d ->
+            runCatching { settings.ENABLE_3D_MAPS.setModeValue(mode, enabled3d) }
+        }
+        getUserBuildings3D(app)?.let { buildings ->
+            runCatching { settings.ENABLE_3D_MAP_OBJECTS.setModeValue(mode, buildings) }
+            runCatching { settings.BUILDINGS_3D_VIEW_DISTANCE.setModeValue(mode, if (buildings) 500 else 0) }
+        }
+        getUserDayNightMode(app)?.let { dayNight ->
+            runCatching { settings.DAYNIGHT_MODE.setModeValue(mode, dayNight) }
+        }
+        val showSpeedo = isShowSpeedometer(app)
+        val showLimit = isShowSpeedLimit(app)
+        val showStreet = isShowCurrentStreet(app)
+        runCatching { settings.SHOW_SPEEDOMETER.setModeValue(mode, showSpeedo) }
+        runCatching { settings.SHOW_SPEED_LIMIT_WARNINGS.setModeValue(mode, showLimit) }
+        runCatching { settings.SHOW_STREET_NAME.setModeValue(mode, showStreet) }
+        bumpVersion(app)
+    }
+
     fun resolveColors(context: Context, isSystemDark: Boolean): AchourUiColors {
         val theme = getThemeMode(context)
         val accent = getAccent(context)
@@ -254,7 +415,6 @@ object AchourPreferences {
         }?.sumOf { it.length() } ?: 0L
 
         val roadsBytes = dirSize(roadsDir)
-        val satelliteBytes = dirSize(tilesDir)
         val voiceBytes = dirSize(voiceDir)
         val modelsBytes = dirSize(modelsDir)
 
@@ -267,7 +427,6 @@ object AchourPreferences {
         return AchourStorageSummary(
             mapsBytes = mapsBytes,
             roadsBytes = roadsBytes,
-            satelliteBytes = satelliteBytes,
             voiceBytes = voiceBytes,
             modelsBytes = modelsBytes,
             freeBytes = freeBytes

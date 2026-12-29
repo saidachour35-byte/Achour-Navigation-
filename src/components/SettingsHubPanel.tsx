@@ -36,7 +36,6 @@ interface SettingsHubPanelProps {
   onOpenGpsDiagnostics: () => void;
   onOpenBrandingShowcase: () => void;
   onOpenVoiceSelector: () => void;
-  onOpenSatelliteManager: () => void;
   tunnelAutoNightEnabled: boolean;
   onToggleTunnelAutoNight: (enabled: boolean) => void;
   onResetFirstLaunch: () => void;
@@ -71,7 +70,6 @@ export const SettingsHubPanel: React.FC<SettingsHubPanelProps> = ({
   onOpenGpsDiagnostics,
   onOpenBrandingShowcase,
   onOpenVoiceSelector,
-  onOpenSatelliteManager,
   tunnelAutoNightEnabled,
   onToggleTunnelAutoNight,
   onResetFirstLaunch,
@@ -285,10 +283,6 @@ export const SettingsHubPanel: React.FC<SettingsHubPanelProps> = ({
           <div className={`rounded-2xl border overflow-hidden divide-y ${sectionBg} ${divider}`}>
             <button type="button" onClick={onOpenCarLibrary} className="w-full px-3.5 py-3 flex items-center justify-between text-sm hover:bg-sky-500/5">
               <span className="flex items-center gap-2.5"><Car className="w-4 h-4 text-sky-500" /><span>{language === 'ar' ? 'مكتبة السيارات والألوان' : language === 'de' ? 'Fahrzeug-Bibliothek' : language === 'tr' ? 'Araç Kütüphanesi' : 'Car Library'}</span></span>
-              <ChevronRight className="w-4 h-4 opacity-60" />
-            </button>
-            <button type="button" onClick={onOpenSatelliteManager} className="w-full px-3.5 py-3 flex items-center justify-between text-sm hover:bg-sky-500/5">
-              <span className="flex items-center gap-2.5"><DownloadCloud className="w-4 h-4 text-emerald-500" /><span>{language === 'ar' ? 'صور الأقمار الصناعية (Online / Offline)' : language === 'de' ? 'Satellitenbilder (Online / Offline)' : language === 'tr' ? 'Uydu Görüntüleri (Çevrimiçi/Çevrimdışı)' : 'Satellite Imagery (Online / Offline)'}</span></span>
               <ChevronRight className="w-4 h-4 opacity-60" />
             </button>
             <button type="button" onClick={onOpenOfflineMaps} className="w-full px-3.5 py-3 flex items-center justify-between text-sm hover:bg-sky-500/5">

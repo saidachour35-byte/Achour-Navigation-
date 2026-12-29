@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.achour.navigation.engine.AchourMapEngine
+import com.achour.navigation.search.AchourAddressSearchHelper
 import net.osmand.data.FavouritePoint
 import net.osmand.data.LatLon
 import net.osmand.data.PointDescription
@@ -134,7 +135,11 @@ fun AchourSavedPlacesSheet(
 
     fun navigateToPlace(fp: FavouritePoint) {
         val latLon = LatLon(fp.latitude, fp.longitude)
-        val pd = PointDescription(PointDescription.POINT_TYPE_FAVORITE, fp.name)
+        val fullLabel = AchourAddressSearchHelper.buildFullAddress(
+            fp.name.orEmpty(),
+            fp.address.orEmpty()
+        ).ifBlank { String.format(Locale.US, "%.4f, %.4f", fp.latitude, fp.longitude) }
+        val pd = PointDescription(PointDescription.POINT_TYPE_FAVORITE, fullLabel)
         AchourRoutePlanner.openRoutePreview(mapEngine, latLon, pd)
         onRouteOpened()
         onDismiss()

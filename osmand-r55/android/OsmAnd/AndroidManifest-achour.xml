@@ -84,13 +84,6 @@
             android:theme="@style/AchourLanguagePickerTheme" />
 
         <activity
-            android:name="com.achour.navigation.ui.AchourSatelliteManagerActivity"
-            android:configChanges="locale|layoutDirection|orientation|screenSize|uiMode"
-            android:exported="false"
-            android:label="@string/achour_sat_title"
-            android:theme="@style/AchourLanguagePickerTheme" />
-
-        <activity
             android:name="com.achour.navigation.ui.AchourCarGarageActivity"
             android:configChanges="locale|layoutDirection|orientation|screenSize|uiMode"
             android:exported="false"
@@ -99,6 +92,13 @@
 
         <activity
             android:name="com.achour.navigation.ui.AchourOfflineMapsActivity"
+            android:configChanges="locale|layoutDirection|orientation|screenSize|uiMode"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/AchourLanguagePickerTheme" />
+
+        <activity
+            android:name="com.achour.navigation.ui.AchourOsmMapsActivity"
             android:configChanges="locale|layoutDirection|orientation|screenSize|uiMode"
             android:exported="false"
             android:label="@string/app_name"

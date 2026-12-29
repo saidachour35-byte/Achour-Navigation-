@@ -4,14 +4,6 @@ import 'leaflet/dist/leaflet.css';
 import { VehiclePosition, RouteData, POIItem, MapViewMode, SpeedCamera } from '../types';
 import { getCarModel } from '../data/carLibrary';
 import { buildTopDownCarSvgString } from './TopDownCarSvg';
-import {
-  BaseLayerMode,
-  getSatelliteSource,
-  SatelliteBounds,
-  SatelliteSourceConfig,
-  satelliteTileService,
-} from '../services/satelliteTileService';
-
 interface NavigationMapProps {
   vehiclePosition: VehiclePosition;
   activeRoute: RouteData | null;
@@ -29,10 +21,6 @@ interface NavigationMapProps {
   isInTunnel?: boolean;
   speedCameras?: SpeedCamera[];
   resizeTrigger?: string;
-  baseLayerMode?: BaseLayerMode;
-  satelliteSourceId?: SatelliteSourceConfig['id'];
-  offlineTilesVersion?: number;
-  onBoundsChange?: (bounds: SatelliteBounds) => void;
 }
 
 export const NavigationMap: React.FC<NavigationMapProps> = ({
@@ -52,10 +40,6 @@ export const NavigationMap: React.FC<NavigationMapProps> = ({
   isInTunnel = false,
   speedCameras = [],
   resizeTrigger,
-  baseLayerMode = 'standard',
-  satelliteSourceId = 'eox_s2_2016',
-  offlineTilesVersion = 0,
-  onBoundsChange,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -67,8 +51,6 @@ export const NavigationMap: React.FC<NavigationMapProps> = ({
   const tileLayerRef = useRef<L.Layer | null>(null);
   const onMapClickRef = useRef(onMapClick);
   onMapClickRef.current = onMapClick;
-  const onBoundsChangeRef = useRef(onBoundsChange);
-  onBoundsChangeRef.current = onBoundsChange;
   const prevNavigatingRef = useRef(false);
 
   const buildMarkerHtml = (carId: string, colorId: string, bearing: number) => {
@@ -138,18 +120,6 @@ export const NavigationMap: React.FC<NavigationMapProps> = ({
       onMapClickRef.current?.(e.latlng.lat, e.latlng.lng);
     });
 
-    const emitBounds = () => {
-      const b = map.getBounds();
-      onBoundsChangeRef.current?.({
-        north: b.getNorth(),
-        south: b.getSouth(),
-        west: b.getWest(),
-        east: b.getEast(),
-      });
-    };
-    map.on('moveend zoomend', emitBounds);
-    emitBounds();
-
     const resizeObserver = new ResizeObserver(() => {
       map.invalidateSize({ animate: false });
     });
@@ -217,12 +187,12 @@ export const NavigationMap: React.FC<NavigationMapProps> = ({
     });
   }, [zoomAction]);
 
-  // Dynamic Base Layer swap: Standard OSM / Satellite Online (cache-first) / Satellite Offline (IndexedDB only)
+  // Base Layer: Standard OSM
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
     const container = map.getContainer();
-    if (isNightMode || baseLayerMode !== 'standard') {
+    if (isNightMode) {
       container.classList.add('map-night-bg');
     } else {
       container.classList.remove('map-night-bg');
@@ -233,114 +203,25 @@ export const NavigationMap: React.FC<NavigationMapProps> = ({
       tileLayerRef.current = null;
     }
 
-    if (baseLayerMode === 'standard') {
-      const standardLayer = L.tileLayer('https://{s}.tile.openstreetmap.de/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        subdomains: ['a', 'b', 'c'],
-        className: isNightMode ? 'leaflet-tile-night' : '',
-        attribution: '&copy; OpenStreetMap Deutschland',
-      }).addTo(map);
+    const standardLayer = L.tileLayer('https://{s}.tile.openstreetmap.de/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      subdomains: ['a', 'b', 'c'],
+      className: isNightMode ? 'leaflet-tile-night' : '',
+      attribution: '&copy; OpenStreetMap Deutschland',
+    }).addTo(map);
 
-      standardLayer.on('tileerror', (event) => {
-        const tile = event.tile as HTMLImageElement | undefined;
-        if (tile && !tile.dataset.fallback) {
-          tile.dataset.fallback = '1';
-          const { x, y, z } = event.coords;
-          tile.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`;
-        }
-      });
+    standardLayer.on('tileerror', (event) => {
+      const tile = event.tile as HTMLImageElement | undefined;
+      if (tile && !tile.dataset.fallback) {
+        tile.dataset.fallback = '1';
+        const { x, y, z } = event.coords;
+        tile.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`;
+      }
+    });
 
-      tileLayerRef.current = standardLayer;
-    } else {
-      const source = getSatelliteSource(satelliteSourceId);
-      const isOfflineOnly = baseLayerMode === 'satellite_offline';
-
-      const SatelliteGridLayer = L.GridLayer.extend({
-        createTile: function (coords: L.Coords, done: L.DoneCallback) {
-          const img = document.createElement('img');
-          img.width = 256;
-          img.height = 256;
-          img.alt = '';
-          img.style.width = '256px';
-          img.style.height = '256px';
-          if (isNightMode) {
-            img.style.filter = 'brightness(0.76) contrast(1.06)';
-          }
-
-          const renderMissingPlaceholder = () => {
-            const canvas = document.createElement('canvas');
-            canvas.width = 256;
-            canvas.height = 256;
-            const ctx = canvas.getContext('2d');
-            if (ctx) {
-              ctx.fillStyle = '#0f172a';
-              ctx.fillRect(0, 0, 256, 256);
-              ctx.strokeStyle = 'rgba(56,189,248,0.18)';
-              ctx.strokeRect(0.5, 0.5, 255, 255);
-              ctx.fillStyle = 'rgba(148,163,184,0.65)';
-              ctx.font = '11px system-ui, sans-serif';
-              ctx.textAlign = 'center';
-              ctx.fillText(isOfflineOnly ? 'Offline: not saved' : 'No imagery', 128, 124);
-              ctx.fillText(`z${coords.z}`, 128, 140);
-            }
-            img.src = canvas.toDataURL();
-            done(undefined, img);
-          };
-
-          if (coords.z < source.minZoom || coords.z > source.maxZoom) {
-            renderMissingPlaceholder();
-            return img;
-          }
-
-          let activeObjectUrl: string | null = null;
-          img.dataset.objectUrl = '';
-
-          satelliteTileService
-            .getCachedTileBlob(source.id, coords.z, coords.x, coords.y)
-            .then((blob) => {
-              if (blob) {
-                activeObjectUrl = URL.createObjectURL(blob);
-                img.dataset.objectUrl = activeObjectUrl;
-                img.onload = () => done(undefined, img);
-                img.onerror = () => renderMissingPlaceholder();
-                img.src = activeObjectUrl;
-              } else if (isOfflineOnly) {
-                // Strictly refuse any network call in Offline mode!
-                renderMissingPlaceholder();
-              } else {
-                img.crossOrigin = 'anonymous';
-                img.onload = () => done(undefined, img);
-                img.onerror = () => renderMissingPlaceholder();
-                img.src = source.buildUrl(coords.z, coords.x, coords.y);
-              }
-            })
-            .catch(() => renderMissingPlaceholder());
-
-          return img;
-        },
-      });
-
-      const satLayer = new (SatelliteGridLayer as unknown as new (opts?: L.GridLayerOptions) => L.GridLayer)({
-        tileSize: 256,
-        maxZoom: 19,
-        maxNativeZoom: source.maxZoom,
-        attribution: `${source.attribution} (${source.license})${isOfflineOnly ? ' · Offline Cache' : ''}`,
-      });
-
-      satLayer.on('tileunload', (e: L.TileEvent) => {
-        const el = e.tile as HTMLImageElement | undefined;
-        if (el?.dataset?.objectUrl) {
-          URL.revokeObjectURL(el.dataset.objectUrl);
-          el.dataset.objectUrl = '';
-        }
-      });
-
-      satLayer.addTo(map);
-      tileLayerRef.current = satLayer;
-    }
-
+    tileLayerRef.current = standardLayer;
     map.invalidateSize({ animate: false });
-  }, [isNightMode, baseLayerMode, satelliteSourceId, offlineTilesVersion]);
+  }, [isNightMode]);
 
   // Vehicle movement & smooth rotation
   useEffect(() => {
